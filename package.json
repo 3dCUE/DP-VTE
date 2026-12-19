@@ -1,0 +1,13 @@
+{
+  "name": "dp-vte",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "DentPilot Vision & Triage Engine (DP-VTE) - rdzeń triażu i giełdy zgłoszeń MVP",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
