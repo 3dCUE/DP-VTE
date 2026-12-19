@@ -1,0 +1,31 @@
+{
+  "post_type": "placowka",
+  "taxonomy_city": "miasto",
+  "public_statuses": ["publish"],
+  "claim_flow": {
+    "mode": "google_maps_import_then_claim",
+    "fallback_add_form": "forminator_1780_or_redirect",
+    "manage_url_param": "gabinet"
+  },
+  "meta_keys": {
+    "address": { "canonical": "adres", "fallbacks": ["ulica_i_numer", "address"], "public": true },
+    "hours": { "canonical": "godziny_otwarcia", "fallbacks": ["godziny", "hours"], "public": true },
+    "maps_url": { "canonical": "google_maps_url", "fallbacks": ["link_mapy", "maps_link"], "public": true },
+    "is_24_7": { "canonical": "czy_24h", "fallbacks": ["dyzur_24h", "open_24_7"], "public": true },
+    "weekend": { "canonical": "czynne_w_weekendy", "fallbacks": ["weekendy", "weekend"], "public": true },
+    "until_20": { "canonical": "do_20", "fallbacks": ["czynne_do_20"], "public": true },
+    "until_22": { "canonical": "do_22", "fallbacks": ["czynne_do_22"], "public": true },
+    "same_day_pain": { "canonical": "bolowi_dzien_na_dzien", "fallbacks": ["pacjenci_bolowi", "emergency_same_day"], "public": true },
+    "specialties": { "canonical": "zakres_zabiegow", "fallbacks": ["specjalizacje", "specialties"], "public": true },
+    "chairs_count": { "canonical": "liczba_foteli", "fallbacks": [], "public": true },
+    "price_consult_from": { "canonical": "cena_konsultacja_od", "fallbacks": ["cena_konsultacja"], "public": true },
+    "price_filling_from": { "canonical": "cena_wypelnienie_od", "fallbacks": ["cena_wypelnienie"], "public": true },
+    "price_endo_from": { "canonical": "cena_kanalowe_od", "fallbacks": ["cena_kanalowe"], "public": true },
+    "price_bonding_from": { "canonical": "cena_bonding_od", "fallbacks": ["cena_bonding"], "public": true },
+    "contact_first_name": { "canonical": "kontakt_imie", "fallbacks": [], "public": false },
+    "contact_last_name": { "canonical": "kontakt_nazwisko", "fallbacks": [], "public": false },
+    "alert_sms_phone": { "canonical": "telefon_alerty_sms", "fallbacks": [], "public": false },
+    "contact_email": { "canonical": "email_kontaktowy", "fallbacks": [], "public": false },
+    "claim_status": { "canonical": "dp_claim_status", "fallbacks": [], "public": false }
+  }
+}
