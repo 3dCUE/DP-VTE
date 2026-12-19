@@ -1,0 +1,43 @@
+{
+  "version": "0.1.0-mvp",
+  "regulatory_mode": "informational_non_mdr",
+  "red_flags": {
+    "blocking": true,
+    "action": "emergency_sor_112",
+    "message_pl": "Wykryto objaw alarmowy. Pomiń wycenę i niezwłocznie skontaktuj się z numerem 112 lub udaj się na SOR / ostry dyżur stomatologiczny.",
+    "criteria": [
+      { "id": "RF-01", "field": "fever_c", "op": "gt", "value": 38.0 },
+      { "id": "RF-02", "field": "trismus", "op": "eq", "value": true },
+      { "id": "RF-03", "field": "neck_or_floor_swelling_rapid", "op": "eq", "value": true },
+      { "id": "RF-04", "field": "swallowing_or_breathing_difficulty", "op": "eq", "value": true }
+    ]
+  },
+  "specialties": {
+    "chirurgia": { "label_pl": "Chirurgia stomatologiczna", "default_slot_min": 45 },
+    "endodoncja": { "label_pl": "Endodoncja (kanałowe)", "default_slot_min": 60 },
+    "protetyka": { "label_pl": "Protetyka", "default_slot_min": 45 },
+    "ortodoncja": { "label_pl": "Ortodoncja", "default_slot_min": 30 },
+    "zachowawczy": { "label_pl": "Stomatologia zachowawcza", "default_slot_min": 40 },
+    "estetyczny": { "label_pl": "Stomatologia estetyczna", "default_slot_min": 45 }
+  },
+  "price_tiers_pln": {
+    "warszawa": {
+      "consultation": [200, 350],
+      "root_canal": [1200, 2800],
+      "extraction_surgical": [550, 1200],
+      "crown": [1800, 3500]
+    },
+    "major_metro": {
+      "consultation": [150, 280],
+      "root_canal": [900, 2200],
+      "extraction_surgical": [450, 950],
+      "crown": [1500, 2900]
+    },
+    "standard": {
+      "consultation": [120, 220],
+      "root_canal": [700, 1800],
+      "extraction_surgical": [350, 800],
+      "crown": [1200, 2400]
+    }
+  }
+}
