@@ -1,6 +1,6 @@
 <?php
 /**
- * DP-LIST-01: Lista gabinetów i nowoczesny panel filtrów (v7.2)
+ * DP-LIST-01: Lista gabinetów i nowoczesny panel filtrów (v7.3 - filtr zabiegów + status geolokalizacji)
  * Zmiany v7: flagi godzin (HH:MM + H.MM), data-niedziela, NFZ z post_content dla nieprzejętych,
  * poprawione parsowanie cen (Cena <klucz> od), pomijanie nieznanych specjalizacji.
  * v7.1: dp_list_parse_spec_list (odporność na puste/śmieciowe meta SCF specjalizacje).
@@ -253,24 +253,23 @@ function dp_render_gabinetow_v7( $atts ) {
 
 	$html .= '<div class="dp-panel-heading">Wybierz dziedzinę i sprawdź ceny:</div>';
 	$html .= '<div class="dp-spec-bar" role="group" aria-label="Zabiegi">';
-	$is_first = true;
-	$top_categories = array( 'zachowawcza', 'endodoncja', 'chirurgia', 'protetyka', 'ortodoncja', 'estetyczna' );
-	foreach ( $top_categories as $tc_key ) {
-		if ( isset( $services_map[ $tc_key ] ) ) {
-			$info = $services_map[ $tc_key ];
-			$active_class = $is_first ? ' is-active' : '';
-			$html .= '<button type="button" class="dp-spec-btn' . $active_class . '" data-service="' . esc_attr( $tc_key ) . '" data-min="' . esc_attr( $info['min'] ) . '" data-max="' . esc_attr( $info['max'] ) . '" data-step="' . esc_attr( $info['step'] ) . '" data-default="' . esc_attr( $info['default'] ) . '">' . esc_html( $info['label'] ) . '</button>';
-			$is_first = false;
-		}
-	}
-	$html .= '</div>';
+	$top_categories = array( 'zachowawcza', 'endodoncja', 'chirurgia', 'implantologia', 'protetyka', 'ortodoncja', 'estetyczna' );
+    $html .= '<button type="button" class="dp-spec-btn is-active" data-service="all">Wszystkie zabiegi</button>';
+    foreach ( $top_categories as $tc_key ) {
+        if ( isset( $services_map[ $tc_key ] ) ) {
+            $info = $services_map[ $tc_key ];
+            $html .= '<button type="button" class="dp-spec-btn" data-service="' . esc_attr( $tc_key ) . '" data-min="' . esc_attr( $info['min'] ) . '" data-max="' . esc_attr( $info['max'] ) . '" data-step="' . esc_attr( $info['step'] ) . '" data-default="' . esc_attr( $info['default'] ) . '">' . esc_html( $info['label'] ) . '</button>';
+        }
+    }
+    $html .= '</div>';
 
-	$html .= '<div class="dp-sliders-grid">';
-	$html .= '<div class="dp-slider-wrap"><div class="dp-slider-head"><span id="dp-price-label" style="font-size:15px; font-weight:700; color:#0f2a44;">Maks. cena za usługę (Stomatologia zachowawcza):</span><strong id="dp-price-val" style="color:#0284c7; font-size:16px;">600 zł</strong></div><input type="range" id="dp-price-slider" min="200" max="800" value="600" step="50" class="dp-range"></div>';
+    $html .= '<div class="dp-sliders-grid">';
+	$html .= '<div class="dp-slider-wrap"><div class="dp-slider-head"><span id="dp-price-label" style="font-size:15px; font-weight:700; color:#0f2a44;">Wybierz zabieg, aby filtrować po cenie</span><strong id="dp-price-val" style="color:#0284c7; font-size:16px;">—</strong></div><input type="range" id="dp-price-slider" min="200" max="800" value="600" step="50" class="dp-range" disabled></div>';
 	$html .= '<div class="dp-slider-wrap"><div class="dp-slider-head"><span style="font-size:15px; font-weight:700; color:#0f2a44;">Maks. odległość gabinetu od Ciebie:</span><strong id="dp-dist-val" style="color:#0284c7; font-size:16px;">20 km</strong></div><input type="range" id="dp-dist-slider" min="1" max="30" value="20" step="1" class="dp-range"></div>';
 	$html .= '</div>';
+    $html .= '<p id="dp-geo-status" style="font-size:12px; color:#64748b; margin:-6px 0 12px 0;"></p>';
 
-	$html .= '<div class="dp-panel-heading" style="margin-top:18px;">Godziny pracy gabinetów</div>';
+    $html .= '<div class="dp-panel-heading" style="margin-top:18px;">Godziny pracy gabinetów</div>';
 	$html .= '<div class="dp-checks" style="margin-top:8px;">';
 	$html .= '<label><input type="checkbox" class="dp-cb" value="do16"> Czynne do 16:00</label>';
 	$html .= '<label><input type="checkbox" class="dp-cb" value="do18"> Czynne do 18:00</label>';
@@ -382,8 +381,18 @@ function dp_render_gabinetow_v7( $atts ) {
 				}
 			}
 			if ( empty( $raw_specs ) ) {
-				$raw_specs = array( 'zachowawcza' );
-			}
+        $raw_specs = array( 'zachowawcza' );
+    }
+    $service_keys = array();
+    foreach ( (array) $raw_specs as $sp_key ) {
+        $ck = sanitize_key( $sp_key );
+        if ( $ck !== '' && isset( $services_map[ $ck ] ) && ! in_array( $ck, $service_keys, true ) ) {
+            $service_keys[] = $ck;
+        }
+    }
+    if ( empty( $service_keys ) ) {
+        $service_keys = array( 'zachowawcza' );
+    }
 
 			$inferred    = dp_list_infer_hours_flags( $godziny );
 			$prefer_meta = ( $owner_email !== '' );
@@ -407,7 +416,7 @@ function dp_render_gabinetow_v7( $atts ) {
 			$manage_url = home_url( '/zarzadzaj-gabinetem/?gabinet=' . rawurlencode( $slug ) );
 			$search_txt = mb_strtolower( $title . ' ' . $adres, 'UTF-8' );
 
-			$data_attrs = 'data-txt="' . esc_attr( $search_txt ) . '" data-lat="' . esc_attr( $lat ) . '" data-lon="' . esc_attr( $lon ) . '"';
+			$data_attrs = 'data-txt="' . esc_attr( $search_txt ) . '" data-lat="' . esc_attr( $lat ) . '" data-lon="' . esc_attr( $lon ) . '" data-services="' . esc_attr( implode( ' ', $service_keys ) ) . '"';
 			foreach ( $prices_data as $sk => $pv ) {
 				$data_attrs .= ' data-price-' . esc_attr( $sk ) . '="' . esc_attr( $pv ) . '"';
 			}
@@ -469,6 +478,7 @@ function dp_render_gabinetow_v7( $atts ) {
 		.dp-sliders-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:16px;background:#fff;border:1px solid #e2e8f0;padding:14px;border-radius:10px}
 		.dp-slider-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
 		.dp-range{width:100%;cursor:pointer;accent-color:#0284c7}
+		.dp-range:disabled{opacity:.45;cursor:not-allowed}
 		.dp-checks{display:flex;flex-wrap:wrap;gap:10px 18px;font-size:14px;color:#1e293b}
 		.dp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px}
 		.dp-item{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:6px}
@@ -498,10 +508,11 @@ function dp_render_gabinetow_v7( $atts ) {
 			priceLabel=box.querySelector("#dp-price-label"),
 			distSlider=box.querySelector("#dp-dist-slider"),
 			distVal=box.querySelector("#dp-dist-val"),
+			geoStatus=box.querySelector("#dp-geo-status"),
 			cbs=box.querySelectorAll(".dp-cb"),
 			items=box.querySelectorAll(".dp-item");
 
-		var userLat=0, userLon=0, activeService="zachowawcza";
+		var userLat=0, userLon=0, activeService="";
 
 		function calcDist(lat1, lon1, lat2, lon2){
 			var R=6371, dLat=(lat2-lat1)*Math.PI/180, dLon=(lon2-lon1)*Math.PI/180;
@@ -512,9 +523,16 @@ function dp_render_gabinetow_v7( $atts ) {
 		if(navigator.geolocation){
 			navigator.geolocation.getCurrentPosition(function(pos){
 				userLat=pos.coords.latitude; userLon=pos.coords.longitude;
+				if(geoStatus) geoStatus.textContent="Filtrowanie po odległości aktywne (Twoja lokalizacja).";
 				run();
-			}, function(){ run(); });
-		} else { run(); }
+			}, function(){
+				if(geoStatus) geoStatus.textContent="Filtrowanie po odległości niedostępne — zezwól przeglądarce na lokalizację (strona musi być na HTTPS).";
+				run();
+			});
+		} else {
+			if(geoStatus) geoStatus.textContent="Filtrowanie po odległości niedostępne w tej przeglądarce.";
+			run();
+		}
 
 		function pl(n){
 			if(n===1)return"placówka";var m10=n%10,m100=n%100;
@@ -550,8 +568,16 @@ function dp_render_gabinetow_v7( $atts ) {
 					if(distLine) distLine.style.display = "none";
 				}
 
-				var price=parseFloat(el.getAttribute("data-price-"+activeService))||350;
-				if(price > maxPrice) ok=false;
+				if(activeService){
+				var groupMap={zachowawcza:["zachowawcza","zachowawczy","stomatologia_ogolna","periodontologia","higienizacja","stomatologia_dzieciecka","diagnostyka_rtg_cbct"],endodoncja:["endodoncja","endodoncja_mikroskopowa"],chirurgia:["chirurgia"],implantologia:["implantologia"],protetyka:["protetyka"],ortodoncja:["ortodoncja","ortodoncja_nakladkowa"],estetyczna:["estetyczna","estetyka_licowki","wybielanie"]};
+				var allowed=groupMap[activeService]||[activeService];
+				var svcList=(el.getAttribute("data-services")||"").split(/\s+/);
+				var hasSvc=false;
+				allowed.forEach(function(k){ if(svcList.indexOf(k)!==-1) hasSvc=true; });
+				if(!hasSvc) ok=false;
+				var price=parseFloat(el.getAttribute("data-price-"+activeService))||0;
+				if(price > 0 && price > maxPrice) ok=false;
+			}
 
 				act.forEach(function(k){
 					if(el.getAttribute("data-"+k)!=="1") ok=false;
@@ -565,28 +591,39 @@ function dp_render_gabinetow_v7( $atts ) {
 			if(noun)noun.textContent=pl(n);
 		}
 
+		function setPriceSliderEnabled(enabled, btn){
+			if(!priceSlider) return;
+			if(enabled && btn){
+				var min=btn.getAttribute("data-min"), max=btn.getAttribute("data-max"), step=btn.getAttribute("data-step"), def=btn.getAttribute("data-default"), serviceName=btn.textContent;
+				priceSlider.min=min; priceSlider.max=max; priceSlider.step=step; priceSlider.value=def;
+				priceSlider.disabled=false;
+				if(priceVal) priceVal.textContent=def+" zł";
+				if(priceLabel) priceLabel.textContent="Maks. cena za usługę ("+serviceName+"):";
+			} else {
+				priceSlider.disabled=true;
+				if(priceVal) priceVal.textContent="—";
+				if(priceLabel) priceLabel.textContent="Wybierz zabieg, aby filtrować po cenie";
+			}
+		}
 		tabBtns.forEach(function(b){
 			b.addEventListener("click",function(){
+				var svc=this.getAttribute("data-service")||"all";
+				if(svc==="all"){
+					activeService="";
+					tabBtns.forEach(function(x){x.classList.remove("is-active");});
+					this.classList.add("is-active");
+					setPriceSliderEnabled(false, null);
+					run();
+					return;
+				}
 				tabBtns.forEach(function(x){x.classList.remove("is-active");});
 				this.classList.add("is-active");
-
-				activeService=this.getAttribute("data-service")||"zachowawcza";
-				var min=this.getAttribute("data-min"),
-					max=this.getAttribute("data-max"),
-					step=this.getAttribute("data-step"),
-					def=this.getAttribute("data-default"),
-					serviceName=this.textContent;
-
-				if(priceSlider){
-					priceSlider.min=min; priceSlider.max=max; priceSlider.step=step; priceSlider.value=def;
-					priceVal.textContent=def+" zł";
-					priceLabel.textContent="Maks. cena za usługę ("+serviceName+"):";
-				}
+				activeService=svc;
+				setPriceSliderEnabled(true, this);
 				run();
 			});
 		});
-
-		if(q) q.addEventListener("input",run);
+		setPriceSliderEnabled(false, null);if(q) q.addEventListener("input",run);
 		if(priceSlider) priceSlider.addEventListener("input",function(){ priceVal.textContent=this.value+" zł"; run(); });
 		if(distSlider) distSlider.addEventListener("input",function(){ distVal.textContent=this.value+" km"; run(); });
 		cbs.forEach(function(c){ c.addEventListener("change",run); });

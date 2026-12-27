@@ -3,6 +3,17 @@
 > Krótkie podsumowanie na koniec dnia, żeby rano od razu ruszyć z miejsca.
 > **Zasady współpracy:** jeden mały krok na wiadomość; zero-cost stack; IEC 62304; **każda zmiana pliku na GitHub (commit / PR) musi być opisana w języku polskim**; przy edycji snippetów WPCode zawsze podajemy **cały gotowy kod do podmiany** (długie snippety dzielone na **2 lub więcej krótszych bloków kodu**, żeby nic się nie ucięło przy kopiowaniu).
 
+## 2026-12-27 — DP-LIST-01 v7.3: filtr zabiegów i status geolokalizacji
+- Użytkownik ustawił w WordPressie adresy na HTTPS; potwierdzone: `http://dentpilot.pl/...` → **301** na HTTPS (to warunek działania `navigator.geolocation`; wcześniejszy brak filtrowania odległości wynikał z insecure context / `userLat=0`).
+- `DP-LIST-01` v7.3 (`snippets/dp-list-01.php`):
+  - karty: atrybut `data-services` z rozpoznanych `Specjalizacje`,
+  - przycisk **„Wszystkie zabiegi”** (domyślnie aktywny; suwak ceny wyłączony, etykieta „Wybierz zabieg, aby filtrować po cenie”),
+  - przyciski zabiegów: zachowawcza, endodoncja, chirurgia, **implantologia**, protetyka, ortodoncja, estetyczna; kliknięcie filtruje po `data-services` i włącza suwak ceny,
+  - grupowanie: zachowawcza += periodontologia/higienizacja/dziecięca/diagnostyka; endodoncja += mikroskopowa; ortodoncja += nakładkowa; estetyczna += licówki/wybielanie,
+  - status geolokalizacji `#dp-geo-status` (sukces / brak zgody / brak HTTPS).
+- Test po wgraniu: domyślnie 20 gabinetów; `zachowawcza` → 18, `protetyka` → 3, `ortodoncja` → 2, pozostałe → 0 (dane próbki RPWDL); suwak odległości wymaga HTTPS + zgody przeglądarki.
+- Commit po polsku: `feat(lista-gabinetow): filtr zabiegow, wszystkie zabiegi, implantologia i status geolokalizacji (v7.3)`.
+
 ## 2026-12-27 — DP-FORM-01 (rekonstrukcja), DP-IMPORT-01 v2 i geokodowanie (suwak odległości)
 - **Ustalenie:** plik `DP-FORM-01.txt` (23 842 B) zawierał w rzeczywistości kod `DP-LIST-01` v6 (nie formularz); strona `/zarzadzaj-gabinetem/` nadal pokazywała literalny shortcode. Plik przeniesiono do `snippets/_archive/dp-form-01-OLD-content-was-dp-list-01-v6.txt`.
 - **Odtworzono `DP-FORM-01`** (`snippets/dp-form-01.php`): shortcode `[dentpilot_zarzadzaj_gabinetem]`; krok 1 (wysyłka OTP), krok 2 (OTP + edycja adresu, kodu pocztowego, telefonu, godzin pon–nd, specjalizacji z `dp_get_specs_catalog()` i widełek cen); nonce, honeypot, komunikaty z transientów `DP-SEC-01`; wyszukiwarka placówki przy braku `?gabinet=`.
