@@ -1,6 +1,6 @@
 <?php
 /**
- * DP-LIST-01: Lista gabinetów i nowoczesny panel filtrów (v7.4 - paginacja "Pokaż więcej" + pola kontaktowe)
+ * DP-LIST-01: Lista gabinetów i nowoczesny panel filtrów (v7.5 - fallback lokalizacji + empty state)
  * Zmiany v7: flagi godzin (HH:MM + H.MM), data-niedziela, NFZ z post_content dla nieprzejętych,
  * poprawione parsowanie cen (Cena <klucz> od), pomijanie nieznanych specjalizacji.
  * v7.1: dp_list_parse_spec_list (odporność na puste/śmieciowe meta SCF specjalizacje).
@@ -194,21 +194,35 @@ add_shortcode( 'dentpilot_lista_gabinetow', 'dp_render_gabinetow_v7' );
 
 if ( ! function_exists( 'dp_render_gabinetow_v7' ) ) {
 function dp_render_gabinetow_v7( $atts ) {
-	$atts     = shortcode_atts( array( 'miasto' => 'warszawa', 'limit' => -1 ), $atts, 'dentpilot_lista_gabinetow' );
-	$slug_arg = sanitize_title( $atts['miasto'] );
-	$term     = get_term_by( 'slug', $slug_arg, 'miasto' );
-	if ( ! $term ) {
-		$term = get_term_by( 'name', $atts['miasto'], 'miasto' );
+	$atts        = shortcode_atts( array( 'miasto' => '', 'limit' => -1 ), $atts, 'dentpilot_lista_gabinetow' );
+	$miasto_attr = trim( sanitize_text_field( $atts['miasto'] ) );
+	$slug_arg    = $miasto_attr !== '' ? sanitize_title( $miasto_attr ) : '';
+	$ctx_post    = get_post();
+	if ( ! $ctx_post ) {
+		$ctx_post = get_queried_object();
 	}
-	$city_label = ( $term && ! is_wp_error( $term ) ) ? $term->name : ucfirst( sanitize_text_field( $atts['miasto'] ) );
-	$args       = array(
+	if ( $slug_arg === '' && $ctx_post && ! empty( $ctx_post->post_name ) ) {
+		$slug_arg = sanitize_title( $ctx_post->post_name );
+	}
+	$term = $slug_arg !== '' ? get_term_by( 'slug', $slug_arg, 'miasto' ) : false;
+	if ( ! $term && $miasto_attr !== '' ) {
+		$term = get_term_by( 'name', $miasto_attr, 'miasto' );
+	}
+	$term_ok    = ( $term && ! is_wp_error( $term ) );
+	$city_label = $term_ok ? $term->name : ( $miasto_attr !== '' ? ucfirst( $miasto_attr ) : ucfirst( str_replace( '-', ' ', $slug_arg ) ) );
+	if ( $city_label === '' ) {
+		$city_label = 'brak danych';
+	}
+	$args = array(
 		'post_type'      => 'placowka',
 		'post_status'    => 'publish',
 		'posts_per_page' => (int) $atts['limit'],
 		'orderby'        => 'title',
 		'order'          => 'ASC',
 	);
-	if ( $term && ! is_wp_error( $term ) ) {
+	$q     = null;
+	$total = 0;
+	if ( $term_ok ) {
 		$args['tax_query'] = array(
 			array(
 				'taxonomy'         => 'miasto',
@@ -217,10 +231,21 @@ function dp_render_gabinetow_v7( $atts ) {
 				'include_children' => true,
 			),
 		);
+		$q     = new WP_Query( $args );
+		$total = (int) $q->found_posts;
 	}
-	$q     = new WP_Query( $args );
-	$total = (int) $q->found_posts;
-	$noun  = dp_list_plural_placowka( $total );
+	$noun = dp_list_plural_placowka( $total );
+
+	if ( ! $term_ok || $total === 0 ) {
+		$msg   = $term_ok
+			? 'Brak placówek w tej lokalizacji. Trwa aktywacja bazy — sprawdź inne miasto lub zgłoś swój gabinet.'
+			: 'Nie znaleziono danych dla tej lokalizacji. Wybierz miasto z listy lub zgłoś swój gabinet.';
+		$html  = '<div class="dp-wrap" id="dp-lista-box">';
+		$html .= '<div class="dp-counter-bar"><div class="dp-counter-big"><span id="dp-cnt">0</span> <span id="dp-noun">placówek</span></div><div class="dp-counter-txt">miasto: <strong>' . esc_html( $city_label ) . '</strong></div></div>';
+		$html .= '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;color:#334155;">' . esc_html( $msg ) . ' <a href="' . esc_url( home_url( '/dla-gabinetow/' ) ) . '" style="color:#0284c7;font-weight:700;">Zgłoś gabinet</a></div>';
+		$html .= '</div>';
+		return $html;
+	}
 
 	$services_map = array(
 		'zachowawcza'             => array( 'label' => 'Stomatologia zachowawcza', 'min' => 200, 'max' => 800, 'step' => 50, 'default' => 600, 'fallback_price' => 300 ),

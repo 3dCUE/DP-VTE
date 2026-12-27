@@ -87,21 +87,38 @@ add_shortcode('dentpilot_faq_miasto', function($atts) {
     }
 
     $slug = sanitize_title($mianownik);
-    $clinics = get_posts([
+    $clinics_q = new WP_Query([
         'post_type'      => 'placowka',
         'post_status'    => 'publish',
-        'posts_per_page' => 5,
+        'posts_per_page' => 3,
+        'no_found_rows'  => false,
         'tax_query'      => [[
             'taxonomy' => 'miasto',
             'field'    => 'slug',
             'terms'    => $slug,
         ]],
     ]);
-    $count = count($clinics);
+    $count = (int) $clinics_q->found_posts;
+    $names = [];
+    if ($clinics_q->have_posts()) {
+        while ($clinics_q->have_posts()) {
+            $clinics_q->the_post();
+            $names[] = esc_html(get_the_title());
+        }
+        wp_reset_postdata();
+    }
     if ($count > 0) {
-        $names = array_map(function($p) { return esc_html($p->post_title); }, array_slice($clinics, 0, 3));
+        $mod10 = $count % 10;
+        $mod100 = $count % 100;
+        if ($count === 1) {
+            $noun = 'placówka';
+        } elseif ($mod10 >= 2 && $mod10 <= 4 && ($mod100 < 12 || $mod100 > 14)) {
+            $noun = 'placówki';
+        } else {
+            $noun = 'placówek';
+        }
         $names_str = implode(', ', $names);
-        $clinics_info = "W katalogu DentPilot w {$miejscownik} zweryfikowano obecnie {$count} placówek (m.in. {$names_str}), do których możesz wysłać bezpłatne zgłoszenie o wolny termin.";
+        $clinics_info = "W katalogu DentPilot w {$miejscownik} jest obecnie {$count} {$noun} (m.in. {$names_str}), do których możesz wysłać bezpłatne zgłoszenie o wolny termin.";
     } else {
         $clinics_info = "W {$miejscownik} trwa obecnie aktywacja sieci partnerskiej DentPilot – możesz wysłać zanonimizowane zgłoszenie przez Analizę AI, a przekażemy je bezpośrednio do dyżurujących placówek w okolicy.";
     }
