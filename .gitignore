@@ -1,0 +1,9 @@
+# Lokalny cache narzędzi (odtwarzalny przez tools/fetch-legal-data.ps1)
+tools/_work/
+
+# Cache geokodowania (odtwarzalny skryptem tools/geocode-csv.ps1)
+dane-legalne/geo-cache.json
+
+# Logi i zależności
+*.log
+node_modules/

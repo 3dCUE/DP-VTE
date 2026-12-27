@@ -3,21 +3,32 @@
   "taxonomy_city": "miasto",
   "public_statuses": ["publish"],
   "claim_flow": {
-    "mode": "google_maps_import_then_claim",
+    "mode": "public_registry_import_then_claim",
     "fallback_add_form": "forminator_1780_or_redirect",
-    "manage_url_param": "gabinet"
+    "manage_url_param": "gabinet",
+    "status_values": ["pending_review", "approved", "rejected"],
+    "keeps_post_published": true,
+    "buffers_edits_until_approved": true
   },
   "meta_keys": {
     "address": { "canonical": "adres", "fallbacks": ["ulica_i_numer", "address"], "public": true },
+    "postal_code": { "canonical": "kod_pocztowy", "fallbacks": [], "public": true },
+    "phone": { "canonical": "telefon", "fallbacks": [], "public": false },
     "hours": { "canonical": "godziny_otwarcia", "fallbacks": ["godziny", "hours"], "public": true },
+    "hours_schedule_json": { "canonical": "godziny_dni_json", "fallbacks": [], "public": true },
     "maps_url": { "canonical": "google_maps_url", "fallbacks": ["link_mapy", "maps_link"], "public": true },
     "is_24_7": { "canonical": "czy_24h", "fallbacks": ["dyzur_24h", "open_24_7"], "public": true },
     "weekend": { "canonical": "czynne_w_weekendy", "fallbacks": ["weekendy", "weekend"], "public": true },
     "until_20": { "canonical": "do_20", "fallbacks": ["czynne_do_20"], "public": true },
     "until_22": { "canonical": "do_22", "fallbacks": ["czynne_do_22"], "public": true },
+    "nfz": { "canonical": "nfz", "fallbacks": ["kontrakt_nfz", "czy_nfz"], "public": true },
+    "specialties": { "canonical": "specjalizacje", "fallbacks": ["zakres_zabiegow", "specialties"], "public": true },
+    "until_16": { "canonical": "do_16", "fallbacks": [], "public": true },
+    "until_18": { "canonical": "do_18", "fallbacks": [], "public": true },
+
     "same_day_pain": { "canonical": "bolowi_dzien_na_dzien", "fallbacks": ["pacjenci_bolowi", "emergency_same_day"], "public": true },
-    "specialties": { "canonical": "zakres_zabiegow", "fallbacks": ["specjalizacje", "specialties"], "public": true },
     "chairs_count": { "canonical": "liczba_foteli", "fallbacks": [], "public": true },
+    "price_ranges_json": { "canonical": "cennik_widelki", "fallbacks": [], "public": true },
     "price_consult_from": { "canonical": "cena_konsultacja_od", "fallbacks": ["cena_konsultacja"], "public": true },
     "price_filling_from": { "canonical": "cena_wypelnienie_od", "fallbacks": ["cena_wypelnienie"], "public": true },
     "price_endo_from": { "canonical": "cena_kanalowe_od", "fallbacks": ["cena_kanalowe"], "public": true },
@@ -26,6 +37,12 @@
     "contact_last_name": { "canonical": "kontakt_nazwisko", "fallbacks": [], "public": false },
     "alert_sms_phone": { "canonical": "telefon_alerty_sms", "fallbacks": [], "public": false },
     "contact_email": { "canonical": "email_kontaktowy", "fallbacks": [], "public": false },
-    "claim_status": { "canonical": "dp_claim_status", "fallbacks": [], "public": false }
+    "owner_email": { "canonical": "owner_email", "fallbacks": [], "public": false },
+    "pending_owner_email": { "canonical": "pending_owner_email", "fallbacks": [], "public": false },
+    "pending_changes_json": { "canonical": "dp_pending_changes_json", "fallbacks": [], "public": false },
+    "claim_status": { "canonical": "dp_claim_status", "fallbacks": [], "public": false },
+    "claim_requested_at": { "canonical": "dp_claim_requested_at", "fallbacks": [], "public": false },
+    "claim_reviewed_at": { "canonical": "dp_claim_reviewed_at", "fallbacks": [], "public": false },
+    "claim_reviewed_by": { "canonical": "dp_claim_reviewed_by", "fallbacks": [], "public": false }
   }
 }

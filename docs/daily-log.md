@@ -1,0 +1,88 @@
+# Dziennik pracy — DentPilot.pl & DP-VTE
+
+> Krótkie podsumowanie na koniec dnia, żeby rano od razu ruszyć z miejsca.
+> **Zasady współpracy:** jeden mały krok na wiadomość; zero-cost stack; IEC 62304; **każda zmiana pliku na GitHub (commit / PR) musi być opisana w języku polskim**; przy edycji snippetów WPCode zawsze podajemy **cały gotowy kod do podmiany** (długie snippety dzielone na **2 lub więcej krótszych bloków kodu**, żeby nic się nie ucięło przy kopiowaniu).
+
+## 2026-12-27 — DP-FORM-01 (rekonstrukcja), DP-IMPORT-01 v2 i geokodowanie (suwak odległości)
+- **Ustalenie:** plik `DP-FORM-01.txt` (23 842 B) zawierał w rzeczywistości kod `DP-LIST-01` v6 (nie formularz); strona `/zarzadzaj-gabinetem/` nadal pokazywała literalny shortcode. Plik przeniesiono do `snippets/_archive/dp-form-01-OLD-content-was-dp-list-01-v6.txt`.
+- **Odtworzono `DP-FORM-01`** (`snippets/dp-form-01.php`): shortcode `[dentpilot_zarzadzaj_gabinetem]`; krok 1 (wysyłka OTP), krok 2 (OTP + edycja adresu, kodu pocztowego, telefonu, godzin pon–nd, specjalizacji z `dp_get_specs_catalog()` i widełek cen); nonce, honeypot, komunikaty z transientów `DP-SEC-01`; wyszukiwarka placówki przy braku `?gabinet=`.
+- **`DP-IMPORT-01` → v2:** hook `pmxi_saved_post` parsuje linię `Geo: lat,lon` z `post_content` i zapisuje meta `szerokosc_geo` / `dlugosc_geo` (zastąpiło legacy czytające stary CSV z `uploads/dp-imports/`).
+- **Nowy skrypt `tools/geocode-csv.ps1`:** geokodowanie adresów przez Nominatim (OSM, ODbL 1.0, limit 1 req/s, `User-Agent`, cache `dane-legalne/geo-cache.json`), dopisuje `Geo: lat,lon` do `post_content`; wynik końcowy: **20/20 rekordów** z `Geo:` (zakres 52.14–52.33 / 20.89–21.16; dla trudnych adresów fallback upraszczający numer budynku).
+- Zaktualizowano `docs/csv-import-schema.md` (`Geo:`), `docs/data-sourcing-compliance.md` (OSM/Nominatim + atrybucja), `docs/generator-tool-spec.md`, `docs/snippets-registry.md` (DP-FORM-01 ACTIVE — rekonstrukcja; DP-IMPORT-01 v2).
+- **Weryfikacja live (2026-12-27 po wgraniu):** `/zarzadzaj-gabinetem/?gabinet=ada-alina-braksator-trautsolt` renderuje formularz (`forms=2`, `dp_manage_action` ×2, `dp_hours` pon–nd, 16 checkboxów specjalizacji, 48 pól cen), brak literalnego shortcode; lista `/gabinety/warszawa/` — 20 kart, wszystkie `data-lat`/`data-lon` niezerowe (np. `52.14234 / 21.053039`) → suwak odległości ma dane.
+- Otwarte (użytkownik): dodać w stopce szablonu atrybucję OSM „Dane geolokalizacyjne © OpenStreetMap contributors (ODbL)”.
+
+## 2026-12-27 — Rejestr snippetów, archiwum i porządki w repo
+- Otrzymano eksport 18 snippetów z WPCode (`snippets/snippety/*.txt`; kody PHP bez `<?php`). Przekonwertowano do `snippets/<id>.php` (dodano `<?php`, UTF-8 bez BOM); `DP-LIST-01` w repo pozostał jako v7.2 (import był v7.1).
+- Utworzono `docs/snippets-registry.md` (ID, plik, rola, typ, hooki/shortcode, status, zależności) + mapę zależności i listę braków.
+- **Ustalenie:** utracony snippet to `DP-FORM-01` („Shortcode Formularza Zarządzania Wizytówką”) — eksport ma 0 B; rejestrował `[dentpilot_zarzadzaj_gabinetem]`, dlatego `/zarzadzaj-gabinetem/` pokazuje literalny shortcode. Odzyskanie po stronie użytkownika.
+- Wykryto do wyłączenia/aktualizacji: `DP-IMPORT-01` (legacy — stary `uploads/dp-imports/warszawa_wp_import.csv`), `DP-OTP-TEST` (tymczasowy), `DP-GEO-CALC` (brak konsumenta AJAX), niespójność `DP-CORE-SPECS` vs `DP-LIST-01` (klucze `zachowawcza`/`estetyczna`).
+- Porządki: usunięto 13 starych generatorów fake-danych, `warszawa-pilotaż.csv`, puste `Warszawa/`, `tools/_work/` (249 MB), `docs/nfz-ui-spec.md`; szkice NFZ przeniesiono do `snippets/_archive/`; dodano `.gitignore`.
+
+## 2026-12-27 — Poprawki DP-LIST-01 (v7) + nowy format paczki testowej
+- Zdiagnozowano po imporcie 20 gabinetów: karty pokazywały domyślne `Pn–Pt: 08:00–20:00` i jedną domyślną cenę, brak badge NFZ, filtry godzin nie działały (wszystkie `data-*` = 0); `data-niedziela` nie było emitowane w ogóle.
+- Poprawiono snippet `DP-LIST-01` (plik `snippets/dp-list-01.php`, v7):
+  - `dp_list_infer_hours_flags` — obsługa `HH:MM` i `H.MM`, flaga `niedziela`, poprawka wykrywania weekendu („nieczynne”/„zamknięte”),
+  - `dp_list_pick_flag` — dla nieprzejętych wizytówek flagi z treści mają priorytet nad meta (meta ma domyślne `0` z SCF),
+  - NFZ — priorytet `post_content` dla nieprzejętych (po `owner_email` — meta),
+  - ceny — poprawione etykiety `Cena <klucz> od`; usunięty błędny globalny fallback `Cena konsultacja od`; zgodność wstecz z `Cena konsultacja/wypełnienie/kanałowe/bonding od`,
+  - specjalizacje — pomijanie nieznanych kluczy; fallback `zachowawcza` tylko gdy brak pasujących,
+  - dodano `periodontologia` do `$services_map`; `data-niedziela` w karcie.
+- Generator `tools/fetch-legal-data.ps1`: nowy format `post_content` — `Adres`, `Godziny` (domyślnie `pn-pt: 08:00-18:00, sb: 09:00-14:00, nd: nieczynne`), `NFZ`, `Cena <klucz> od` (tier Warszawa), `Specjalizacje` jako klucze snippetu; parametry `-HoursText`, `-PriceTier`; mapowanie RPWDL → klucze (`zachowawcza`, `protetyka`, `ortodoncja`, `periodontologia`, ...).
+- Dodano `docs/pricing-policy.md` (tabele cen warszawa / major_metro / standard + zasada edycji po przejęciu wizytówki).
+- Przegenerowano `dane-legalne/warszawa-test-20.csv` (20 rekordów, 10× `NFZ: 1`, godziny + ceny + klucze specjalizacji).
+- Weryfikacja live po ponownym imporcie: godziny i filtry `do16/do18/weekend` działają; strona nadal używa `DP-LIST-01` v6 (brak `data-niedziela`, `data-price-endodoncja=900`, `data-nfz=0`) — v7 czeka na wgranie w WPCode. W v7.1 dodano `dp_list_parse_spec_list` (odporność na puste meta SCF `specjalizacje`).
+- Błąd przy podmianie: `Cannot redeclare function dp_render_gabinetow_v6()` — stary snippet v6 był aktywny równolegle z nowym. W v7.2 przemianowano funkcję główną na `dp_render_gabinetow_v7` i dodano guard `if ( ! function_exists( 'dp_render_gabinetow_v7' ) )`; trzeba wyłączyć stary snippet v6 oraz błędny snippet, do którego przypadkiem wklejono kod.
+- Następny krok: podmiana wpisów testowych w WP, wgranie `DP-LIST-01` v7, wyczyszczenie cache xSpeed i ponowny test strony/filtrów.
+
+## 2026-12-26 — Legalny downloader + próbna paczka 20 realnych gabinetów (Warszawa)
+- Zbudowano skrypt `tools/fetch-legal-data.ps1` (PowerShell): pobiera RPWDL (dane.gov.pl, dataset 728 — indywidualne praktyki lekarskie, CSV/ZIP; dane na 2025-11-06) oraz umowy NFZ z `api.nfz.gov.pl/app-umw-api/agreements` (2026, oddział 07 = mazowiecki, `serviceType=07` = leczenie stomatologiczne).
+- Statystyki źródeł: RPWDL — 161 728 wierszy wspólników, 34 635 wierszy z zawodem „lekarz dentysta” (32 369 ksiąg), 3 381 praktyk dentystycznych z adresem korespondencyjnym w Warszawie, 3 984 księgi z adresami świadczeń w Warszawie (7 170 wierszy; 6 639 z telefonem); 3 793 kandydatów (praktyka + telefon + adres). NFZ — 695 umów, 548 unikalnych NIP; dopasowanie NFZ: 125 / 3 793 kandydatów.
+- Wynik: `dane-legalne/warszawa-test-20.csv` — 20 realnych gabinetów (sortowane alfabetycznie, 20 unikalnych ulic; 10× `NFZ: 1`, 10× `NFZ: 0`; format 3 kolumn `post_title,post_content,miasto`), `dane-legalne/zrodla.json`, `dane-legalne/raport.md`.
+- Ograniczenia: RPWDL nie dostarcza godzin otwarcia ani cen (pola pominięte, nie wymyślano); telefon pozostaje poza `post_content` (public=false); `NFZ: 0` = brak potwierdzenia w umowach NFZ (dopasowanie NIP/nazwa), nie stwierdzenie braku umowy.
+- Następny krok: import próbnej paczki przez darmowy WP All Import i weryfikacja wyświetlania `DP-LIST-01`.
+
+## 2026-12-25 — Audyt danych i korekta dokumentacji
+- **Audyt wykazał:** skrypty w repozytorium (`generate-*.mjs`, `generate_*.py`, `build_*.py`, `gen.php`, `run-gen.js`, `gen_warszawa.ps1`) generują **fikcyjne dane** (pętle z nazwami typu `#201`, zmyślone adresy/ceny) – nie pobierają danych z żadnego legalnego źródła (RPWDL/CEIDG/NFZ); `build_warszawa_final.py` importuje `urllib.request`, ale nie wykonuje żadnego zapytania.
+- **Stan paczek `Warszawa/`:** 13 plików CSV: `paczka-1` – 5 rekordów z uszkodzonym CSV (niecytowane przecinki w `post_content`, brak polskich znaków), `paczka-2..12` – po 200 rekordów, `paczka-13` – 12 rekordów; łącznie 2217 rekordów (nie 2412). Dane fikcyjne – **nie importować**.
+- **Decyzja:** nie wgrywać obecnych paczek; kolejność: korekta dokumentacji → legalny downloader → próbna paczka 20 gabinetów → test importu i wyświetlania.
+- **Korekta dokumentacji:** poprawiono `docs/csv-import-schema.md` (numeracja, podział format 3-kolumnowy / 21-kolumnowy), `docs/generator-tool-spec.md` (spec legalnego pobierania danych), `docs/wp-placowka-contract.json` (`claim_flow.mode` → `public_registry_import_then_claim`), `memory-bank/*`.
+
+## 2026-12-21 — Dzisiejsza sesja (Parametr NFZ w bazie i umowie)
+- [x] Utworzono lokalny skrypt w pliku `generate-csv.mjs`, który generuje plik `warszawa-pilotaż.csv` z 19 kolumnami (w tym NFZ, godziny i SEO).
+- [x] Utworzono program automatyzujący generowanie kompletnej bazy danych dla Warszawy i dzielący ją na bezpieczne pakiety (`generate-warszawa-batches.mjs`). Pliki zapisywane są bezpośrednio w dedykowanym folderze `dane-warszawa`. *(korekta 2026-12-25: skrypt generuje dane syntetyczne, nie pochodzące z legalnych rejestrów; katalog `dane-warszawa` nie istnieje – pliki trafiły do `Warszawa`; nie używać do importu)*
+
+
+- [x] Utworzono gotowy snippet w pliku `snippets/dp-list-nfz-card.php`, zawierający szablon boksu placówki na liście gabinetów z obsługą metadanej `nfz` (wyświetlający zielony badge „Umowa z NFZ”, gdy gabinet posiada kontrakt).
+
+
+
+- Zaktualizowano preferowany format godzin otwarcia w `docs/csv-import-schema.md` na zwarty format typu `pn-pt: 8.00-18.00, sb: 9.00-14.00, nd: nieczynne` (zamiast "od-do", żeby zajmował mniej miejsca).
+
+
+- Ustalono zasadę: **wszystkie opisy zmian/commitów/PR na GitHub po polsku**.
+- Poprawki `DP-DEMAND-01` / `DP-SEARCH-01` / SMTP / `DP-VTE` **przeniesione na jutro (2026-12-21)**.
+- Omówiono źródła bazy gabinetów: nie scrapujemy Google Maps ani cudzych katalogów (`najlepsidentysci.pl`) ze względu na regulaminy, ochronę baz danych *sui generis* i ryzyko przy audycie PARP/inwestorskim. Legalne, darmowe alternatywy: **RPWDL**, **CEIDG/REGON (PKD 86.23.Z)**, **API/otwarte dane NFZ** (a gdy plik CSV jest gotowy, możemy go od razu oczyścić pod WP All Import).
+
+## 2026-12-19 — Zrobione i zweryfikowane
+
+### WordPress (`dentpilot.pl`, pilotaż Warszawa)
+- [x] **`DP-SEC-03`** — dopisano realną akcję `'dp_search_clinics'` do `$protected_actions`. Zweryfikowane na żywo: **60 × `200 OK`**, **#61 → `429 Too Many Requests` + `Retry-After: 60`** *(test na `q=aa`, więc tabela `wp_dp_city_demand` pozostała czysta)*.
+- Dodano dokument polityki legalności danych: `docs/data-sourcing-compliance.md` (zgodność z RODO i wymogami grantu PARP – rezygnacja ze scrapowania komercyjnych map/katalogów na rzecz rejestrów publicznych i modelu Opt-In).
+
+- [x] **`DP-SEC-01`** — przy braku `owner_email` nie nadpisuje już żywej wizytówki `publish` przed akceptacją admina (zmiany buforowane w `dp_pending_changes_json`); naprawiony TTL w `dp_verify_otp()` (`expires_at`); ochrona przed częściowym POST i godzinami po północy.
+- [x] **`DP-ADMIN-CLAIMS`** — **Akceptuj** sprawdza zajętość `owner_email`, stosuje dozwolone klucze z `dp_pending_changes_json` i czyści bufor; **Odrzuć** usuwa bufor bez zmiany publicznego wpisu; dodano `dp_claim_reviewed_by` i dopisek `+ proponowane zmiany danych`.
+- [x] **`DP-LIST-01`** — czyta `specjalizacje` (tablica z `DP-SEC-01`) z fallbackiem `zakres_zabiegow`; fallback adresu/godzin z `post_content` i inferencja flag godzin dla świeżych rekordów z CSV; `mb_strtolower` dla polskich liter; poprawna odmiana `placówka / placówki / placówek`.
+- [x] **Test E2E przejęcia i moderacji** — przeszedł (`Odrzuć` bez zmiany danych → `Akceptuj` z przypisaniem `owner_email` i nowych danych).
+- [x] **`.htaccess` (Apache + `xSpeed Static Cache`)** — naprawiono warunek HSTS (`expr=%{HTTPS} == 'on' || %{HTTP:X-Forwarded-Proto} == 'https'`) i przeniesiono nagłówki bezpieczeństwa na poziom serwera z `camera=(self)` pod `/analiza-ai/`. Zweryfikowane na żywo na **HIT (static)** i **BYPASS** (`HSTS`, `nosniff`, `SAMEORIGIN`, `Referrer-Policy`, `Permissions-Policy`) oraz `/xmlrpc.php` → **`403`**.
+- [x] **`DP-SEC-04`** — wyrównano `Permissions-Policy` na `camera=(self)`, żeby PHP zgadzał się z `.htaccess`.
+
+### Repozytorium `DP-VTE`
+- [x] **`docs/wp-placowka-contract.json`** — wyrównany z żywymi kluczami meta WordPressa (`specjalizacje` jako canonical, `zakres_zabiegow` jako fallback, dodane `kod_pocztowy`, `telefon` [private], `godziny_dni_json`, `cennik_widelki`, `owner_email`, `pending_owner_email`, `dp_pending_changes_json`, `dp_claim_requested_at`, `dp_claim_reviewed_at`, `dp_claim_reviewed_by` oraz flagi `claim_flow`). Poprawność JSON zweryfikowana.
+- [ ] *Środowisko lokalne:* brak `git` i `node` w PATH (do zainstalowania/sprawdzenia, gdy wrócimy do kodowania `DP-VTE` i testów `node --test`).
+
+### Otwarte rzeczy (na jutro / kolejny etap)
+1. **Nazwy snippetów w WPCode (kosmetyka):** nazwać nieopisane snippety jako **`DP-DEMAND-01`** (`wp_dp_city_demand` + `Statystyki popytu`) oraz **`DP-SEARCH-01`** (`[dentpilot_wyszukiwarka]` + `wp_ajax_dp_search_clinics`).
+2. **Drobiazgi w `DP-DEMAND-01` i `DP-SEARCH-01`:** flaga wersji tabeli zamiast `SHOW TABLES LIKE` na każdym `init`, limit 120 znaków dla `city_query`, obsługa `429` w JS wyszukiwarki zamiast wypisywania surowego JSON.
+3. **SMTP (`wp_mail()`):** jeszcze nie skonfigurowane — **`DP-OTP-TEST`** zostaje tymczasowo pod bramką `manage_options`. Zaraz po uruchomieniu SMTP: **wyłączyć i usunąć `DP-OTP-TEST`** oraz wyczyścić wzmianki o „dymku TEST OTP” w `DP-SEC-01`.
+4. **Dalsza higiena i start `DP-VTE`:** zgodność importu danych z regulaminami źródeł, sprawdzenie wklejenia/uruchomienia `docs/supabase-*.sql` i przejście do frontendu PWA na `https://dentpilot.pl/analiza-ai/`.

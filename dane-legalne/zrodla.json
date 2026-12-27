@@ -1,0 +1,44 @@
+﻿{
+    "generatedAt":  "2026-12-27T11:09:39",
+    "city":  "Warszawa",
+    "recordsInCsv":  20,
+    "csvFile":  "warszawa-test-20.csv",
+    "hoursDefault":  "pn-pt: 08:00-18:00, sb: 09:00-14:00, nd: nieczynne",
+    "priceTier":  "warszawa",
+    "sources":  [
+                    {
+                        "name":  "RPWDL - Rejestr Podmiotow Wykonujacych Dzialalnosc Lecznicza (indywidualne praktyki lekarskie)",
+                        "portal":  "dane.gov.pl",
+                        "datasetId":  728,
+                        "resourceId":  "65531",
+                        "resourceUrl":  "https://api.dane.gov.pl/media/resources/20250321/rpwdl2_CSV_Rpz_aktywne.zip",
+                        "dataDate":  "2025-11-06",
+                        "downloadedAt":  "2026-12-26T13:55:57",
+                        "license":  "dane otwarte (dane.gov.pl)"
+                    },
+                    {
+                        "name":  "NFZ - Umowy (Leczenie stomatologiczne)",
+                        "api":  "https://api.nfz.gov.pl/app-umw-api/agreements",
+                        "year":  2026,
+                        "branch":  "07",
+                        "serviceType":  "07",
+                        "agreements":  695,
+                        "uniqueNips":  548,
+                        "fetchedAt":  "2026-12-26T14:03:28"
+                    }
+                ],
+    "methodology":  [
+                        "Filtr dentystow: wspolnicy.csv -\u003e Zawod opis = \"lekarz dentysta\"",
+                        "Filtr lokalizacji: adresy_swiadczen.csv -\u003e Teryt-opis lub Miejscowosc = miasto",
+                        "Flaga NFZ = 1 tylko przy dopasowaniu NIP (lub dokladnej nazwy po normalizacji) do umow NFZ; w pozostalych przypadkach 0 (brak potwierdzenia)",
+                        "Kandydaci: praktyki z telefonem i adresem; preferowane typy 98/99 (indywidualna praktyka wlasna)",
+                        "Telefon nie jest umieszczany w post_content (pole public=false w kontrakcie)",
+                        "Godziny: jednolity szablon domyslny (do czasu przejecia wizytowki przez wlasciciela)",
+                        "Ceny: szacunki regionalne wg docs/pricing-policy.md (do edycji po przejeciu wizytowki)",
+                        "Specjalizacje: mapowane z RPWDL na klucze rozpoznawane przez DP-LIST-01"
+                    ],
+    "knownLimitations":  [
+                             "RPWDL nie zawiera godzin otwarcia ani cen - godziny to szablon domyslny, ceny to szacunki regionalne (nie dane rejestrowe)",
+                             "Brak dopasowania NFZ nie oznacza braku umowy - to tylko brak potwierdzenia w danych API"
+                         ]
+}

@@ -1,0 +1,225 @@
+<?php
+/**
+ * DP-ADMIN-CLAIMS: Kolumna, filtr i akcje akceptacji/odrzucenia zgłoszeń przejęcia
+ * Status docelowy: ACTIVE
+ */
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+add_filter( 'manage_placowka_posts_columns', 'dp_admin_claims_columns' );
+function dp_admin_claims_columns( $columns ) {
+	$columns['dp_claim_status'] = 'Zgłoszenie przejęcia';
+	return $columns;
+}
+
+add_action( 'manage_placowka_posts_custom_column', 'dp_admin_claims_column_content', 10, 2 );
+function dp_admin_claims_column_content( $column, $post_id ) {
+	if ( $column !== 'dp_claim_status' ) {
+		return;
+	}
+
+	$status          = get_post_meta( $post_id, 'dp_claim_status', true );
+	$email           = sanitize_email( get_post_meta( $post_id, 'pending_owner_email', true ) );
+	$date            = get_post_meta( $post_id, 'dp_claim_requested_at', true );
+	$pending_changes = get_post_meta( $post_id, 'dp_pending_changes_json', true );
+
+	if ( $status !== 'pending_review' ) {
+		if ( $status === 'approved' ) {
+			echo '<span style="color:#1e8e3e;">Zaakceptowane</span>';
+		} elseif ( $status === 'rejected' ) {
+			echo '<span style="color:#b32d2e;">Odrzucone</span>';
+		} else {
+			echo '<span style="color:#787c82;">—</span>';
+		}
+		return;
+	}
+
+	echo '<strong style="color:#996800;">Oczekuje na przegląd</strong>';
+	if ( $email ) {
+		echo '<br><code>' . esc_html( $email ) . '</code>';
+	}
+	if ( $date ) {
+		echo '<br><small>' . esc_html( $date ) . '</small>';
+	}
+	if ( ! empty( $pending_changes ) && $pending_changes !== '[]' ) {
+		echo '<br><small style="color:#2271b1;">+ proponowane zmiany danych</small>';
+	}
+
+	if ( current_user_can( 'edit_post', $post_id ) && is_email( $email ) ) {
+		$approve_url = wp_nonce_url(
+			add_query_arg(
+				array(
+					'action'  => 'dp_claim_action',
+					'dp_op'   => 'approve',
+					'post_id' => $post_id,
+				),
+				admin_url( 'edit.php?post_type=placowka' )
+			),
+			'dp_claim_action_' . $post_id
+		);
+		$reject_url = wp_nonce_url(
+			add_query_arg(
+				array(
+					'action'  => 'dp_claim_action',
+					'dp_op'   => 'reject',
+					'post_id' => $post_id,
+				),
+				admin_url( 'edit.php?post_type=placowka' )
+			),
+			'dp_claim_action_' . $post_id
+		);
+
+		echo '<br><span class="row-actions visible">';
+		echo '<span class="approve"><a href="' . esc_url( $approve_url ) . '">Akceptuj</a> | </span>';
+		echo '<span class="trash"><a href="' . esc_url( $reject_url ) . '">Odrzuć</a></span>';
+		echo '</span>';
+	}
+}
+add_action( 'admin_init', 'dp_admin_claims_handle_action' );
+function dp_admin_claims_handle_action() {
+	if ( ! is_admin() ) {
+		return;
+	}
+
+	$action = isset( $_GET['action'] ) ? sanitize_key( wp_unslash( $_GET['action'] ) ) : '';
+	if ( $action !== 'dp_claim_action' ) {
+		return;
+	}
+
+	$post_id = isset( $_GET['post_id'] ) ? absint( $_GET['post_id'] ) : 0;
+	$op      = isset( $_GET['dp_op'] ) ? sanitize_key( wp_unslash( $_GET['dp_op'] ) ) : '';
+
+	if ( ! $post_id || ! in_array( $op, array( 'approve', 'reject' ), true ) ) {
+		wp_die( 'Nieprawidłowe parametry akcji.', 400 );
+	}
+
+	check_admin_referer( 'dp_claim_action_' . $post_id );
+
+	if ( ! current_user_can( 'edit_post', $post_id ) ) {
+		wp_die( 'Brak uprawnień do edycji tej placówki.', 403 );
+	}
+
+	$post = get_post( $post_id );
+	if ( ! $post || $post->post_type !== 'placowka' ) {
+		wp_die( 'Nie znaleziono placówki.', 404 );
+	}
+
+	$existing_owner = sanitize_email( get_post_meta( $post_id, 'owner_email', true ) );
+	$pending_email  = sanitize_email( get_post_meta( $post_id, 'pending_owner_email', true ) );
+	$notice_key     = 'dp_admin_claim_notice_' . get_current_user_id();
+
+	$allowed_meta_keys = array(
+		'adres',
+		'kod_pocztowy',
+		'telefon',
+		'godziny_dni_json',
+		'godziny_otwarcia',
+		'czy_24h',
+		'czynne_w_weekendy',
+		'do_20',
+		'do_22',
+		'specjalizacje',
+		'cennik_widelki',
+	);
+
+	if ( $op === 'approve' ) {
+		if ( $existing_owner ) {
+			set_transient( $notice_key, array( 'type' => 'warning', 'msg' => 'Placówka #' . $post_id . ' ma już przypisanego właściciela (' . $existing_owner . '). Nie nadpisano owner_email.' ), 60 );
+		} elseif ( ! is_email( $pending_email ) ) {
+			set_transient( $notice_key, array( 'type' => 'warning', 'msg' => 'Brak poprawnego pending_owner_email dla placówki #' . $post_id . '.' ), 60 );
+		} else {
+			update_post_meta( $post_id, 'owner_email', $pending_email );
+
+			$raw_pending_changes = get_post_meta( $post_id, 'dp_pending_changes_json', true );
+			$applied_count       = 0;
+			if ( is_string( $raw_pending_changes ) && $raw_pending_changes !== '' ) {
+				$decoded = json_decode( $raw_pending_changes, true );
+				if ( is_array( $decoded ) ) {
+					foreach ( $allowed_meta_keys as $meta_key ) {
+						if ( array_key_exists( $meta_key, $decoded ) ) {
+							update_post_meta( $post_id, $meta_key, $decoded[ $meta_key ] );
+							$applied_count++;
+						}
+					}
+				}
+			}
+
+			delete_post_meta( $post_id, 'pending_owner_email' );
+			delete_post_meta( $post_id, 'dp_pending_changes_json' );
+			update_post_meta( $post_id, 'dp_claim_status', 'approved' );
+			update_post_meta( $post_id, 'dp_claim_reviewed_at', current_time( 'mysql' ) );
+			update_post_meta( $post_id, 'dp_claim_reviewed_by', get_current_user_id() );
+
+			$extra = $applied_count > 0 ? ' (zastosowano zmian: ' . $applied_count . ')' : '';
+			set_transient( $notice_key, array( 'type' => 'updated', 'msg' => 'Zaakceptowano zgłoszenie przejęcia i przypisano owner_email: ' . $pending_email . $extra ), 60 );
+		}
+	} elseif ( $op === 'reject' ) {
+		delete_post_meta( $post_id, 'pending_owner_email' );
+		delete_post_meta( $post_id, 'dp_pending_changes_json' );
+		update_post_meta( $post_id, 'dp_claim_status', 'rejected' );
+		update_post_meta( $post_id, 'dp_claim_reviewed_at', current_time( 'mysql' ) );
+		update_post_meta( $post_id, 'dp_claim_reviewed_by', get_current_user_id() );
+		set_transient( $notice_key, array( 'type' => 'warning', 'msg' => 'Odrzucono zgłoszenie przejęcia i usunięto oczekujące zmiany dla placówki #' . $post_id . '.' ), 60 );
+	}
+
+	wp_safe_redirect( admin_url( 'edit.php?post_type=placowka' ) );
+	exit;
+}
+
+add_action( 'admin_notices', 'dp_admin_claims_show_notice' );
+function dp_admin_claims_show_notice() {
+	$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+	if ( ! $screen || $screen->id !== 'edit-placowka' ) {
+		return;
+	}
+
+	$notice_key = 'dp_admin_claim_notice_' . get_current_user_id();
+	$notice     = get_transient( $notice_key );
+	if ( ! is_array( $notice ) || empty( $notice['msg'] ) ) {
+		return;
+	}
+
+	delete_transient( $notice_key );
+	$class = ( isset( $notice['type'] ) && $notice['type'] === 'warning' ) ? 'notice notice-warning is-dismissible' : 'notice notice-success is-dismissible';
+	echo '<div class="' . esc_attr( $class ) . '"><p>' . esc_html( $notice['msg'] ) . '</p></div>';
+}
+
+add_action( 'restrict_manage_posts', 'dp_admin_claims_filter_dropdown' );
+function dp_admin_claims_filter_dropdown( $post_type ) {
+	if ( $post_type !== 'placowka' ) {
+		return;
+	}
+
+	$current = isset( $_GET['dp_claim_filter'] ) ? sanitize_key( wp_unslash( $_GET['dp_claim_filter'] ) ) : '';
+	?>
+	<select name="dp_claim_filter">
+		<option value="">Wszystkie zgłoszenia przejęcia</option>
+		<option value="pending_review" <?php selected( $current, 'pending_review' ); ?>>Tylko oczekujące (pending_review)</option>
+	</select>
+	<?php
+}
+
+add_action( 'pre_get_posts', 'dp_admin_claims_apply_filter' );
+function dp_admin_claims_apply_filter( $query ) {
+	if ( ! is_admin() || ! $query->is_main_query() ) {
+		return;
+	}
+
+	if ( $query->get( 'post_type' ) !== 'placowka' ) {
+		return;
+	}
+
+	$filter = isset( $_GET['dp_claim_filter'] ) ? sanitize_key( wp_unslash( $_GET['dp_claim_filter'] ) ) : '';
+	if ( $filter !== 'pending_review' ) {
+		return;
+	}
+
+	$meta_query   = (array) $query->get( 'meta_query' );
+	$meta_query[] = array(
+		'key'     => 'dp_claim_status',
+		'value'   => 'pending_review',
+		'compare' => '=',
+	);
+	$query->set( 'meta_query', $meta_query );
+}
