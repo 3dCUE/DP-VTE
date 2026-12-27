@@ -21,3 +21,9 @@
 ## Import
 - WP All Import (darmowy): 3 kolumny: post_title -> Tytul, post_content -> Tresc, miasto -> taksonomia miasto.
 - Szczegoly formatu: docs/csv-import-schema.md (sekcja A).
+
+## Geokodowanie i OSM / Overpass (ODbL)
+- Geokodowanie (Nominatim/OSM, 1 req/s): Geo w 465/500 rekordow (437 nowych + 26 z cache + 2 z OSM; 35 bez Geo).
+- OSM/Overpass: 808 elementow, 704 POI z nazwa i wspolrzednymi; dopasowano 81/500 rekordow (Geo + podobienstwo nazwy lub adres OSM).
+- Uzupelniono z jawnych tagow OSM: godziny 40, telefon 30, e-mail 18, strona 31; Geo dodane dla 2 rekordow bez geokodowania.
+- Telefon RPWDL (`public=false`) nie jest publikowany; telefony pochodza wylacznie z jawnych tagow OSM.

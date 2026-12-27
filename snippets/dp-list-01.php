@@ -1,6 +1,6 @@
 <?php
 /**
- * DP-LIST-01: Lista gabinetów i nowoczesny panel filtrów (v7.3 - filtr zabiegów + status geolokalizacji)
+ * DP-LIST-01: Lista gabinetów i nowoczesny panel filtrów (v7.4 - paginacja "Pokaż więcej" + pola kontaktowe)
  * Zmiany v7: flagi godzin (HH:MM + H.MM), data-niedziela, NFZ z post_content dla nieprzejętych,
  * poprawione parsowanie cen (Cena <klucz> od), pomijanie nieznanych specjalizacji.
  * v7.1: dp_list_parse_spec_list (odporność na puste/śmieciowe meta SCF specjalizacje).
@@ -305,6 +305,9 @@ function dp_render_gabinetow_v7( $atts ) {
 				$godziny = dp_list_extract_content_field( $content, array( 'Godziny', 'Godziny otwarcia' ) );
 			}
 			$clean_hours = dp_format_bulletproof_hours( $godziny );
+			$telefon = dp_list_extract_content_field( $content, array( 'Telefon', 'Tel' ) );
+			$email   = dp_list_extract_content_field( $content, array( 'Email', 'E-mail' ) );
+			$strona  = dp_list_extract_content_field( $content, array( 'Strona', 'WWW', 'Website' ) );
 
 			// NFZ: dla nieprzejętych wizytówek priorytet ma post_content (import),
 			// po przejęciu wizytówki (owner_email) – meta.
@@ -432,6 +435,20 @@ function dp_render_gabinetow_v7( $atts ) {
 
 			$html .= '<p class="dp-meta"><strong>Adres:</strong> ' . esc_html( $adres ) . '</p>';
 			$html .= '<p class="dp-meta"><strong>Godziny pracy:</strong> ' . $clean_hours . '</p>';
+			if ( $telefon !== '' || $email !== '' || $strona !== '' ) {
+				$html .= '<p class="dp-meta dp-contact">';
+				if ( $telefon !== '' ) {
+					$tel_href = preg_replace( '/[^0-9+]/', '', $telefon );
+					$html    .= '<a href="' . esc_attr( 'tel:' . $tel_href ) . '">' . esc_html( $telefon ) . '</a>';
+				}
+				if ( $email !== '' ) {
+					$html .= ( $telefon !== '' ? ' · ' : '' ) . '<a href="' . esc_attr( 'mailto:' . $email ) . '">' . esc_html( $email ) . '</a>';
+				}
+				if ( $strona !== '' ) {
+					$html .= ( ( $telefon !== '' || $email !== '' ) ? ' · ' : '' ) . '<a href="' . esc_url( $strona ) . '" target="_blank" rel="noopener noreferrer">Strona WWW</a>';
+				}
+				$html .= '</p>';
+			}
 
 			$html .= '<div class="dp-services-list">';
 			$count_items  = 0;
@@ -462,6 +479,7 @@ function dp_render_gabinetow_v7( $atts ) {
 		}
 		wp_reset_postdata();
 		$html .= '</div>';
+		$html .= '<div style="text-align:center;margin:18px 0 4px;"><button type="button" id="dp-more" class="dp-more-btn" style="display:none;">Pokaż więcej placówek</button></div>';
 	}
 	$html .= '</div>';
 
@@ -491,6 +509,8 @@ function dp_render_gabinetow_v7( $atts ) {
 		.dp-foot{margin-top:auto;padding-top:10px;display:flex;justify-content:space-between;gap:8px}
 		.dp-map-btn{background:#0284c7;color:#fff;padding:7px 12px;border-radius:7px;text-decoration:none;font-size:13px;font-weight:600}
 		.dp-edit-link{font-size:.82rem;color:#64748b;text-decoration:none}
+		.dp-contact a{color:#0284c7;text-decoration:none;font-weight:600}
+		.dp-more-btn{background:#0284c7;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:14px;font-weight:700;cursor:pointer}
 		@media(max-width:768px){.dp-sliders-grid{grid-template-columns:1fr}}
 	</style>';
 
@@ -509,10 +529,11 @@ function dp_render_gabinetow_v7( $atts ) {
 			distSlider=box.querySelector("#dp-dist-slider"),
 			distVal=box.querySelector("#dp-dist-val"),
 			geoStatus=box.querySelector("#dp-geo-status"),
+			moreBtn=box.querySelector("#dp-more"),
 			cbs=box.querySelectorAll(".dp-cb"),
 			items=box.querySelectorAll(".dp-item");
 
-		var userLat=0, userLon=0, activeService="";
+		var userLat=0, userLon=0, activeService="", PAGE_SIZE=24, shownLimit=PAGE_SIZE, matched=[];
 
 		function calcDist(lat1, lon1, lat2, lon2){
 			var R=6371, dLat=(lat2-lat1)*Math.PI/180, dLon=(lon2-lon1)*Math.PI/180;
@@ -540,14 +561,15 @@ function dp_render_gabinetow_v7( $atts ) {
 			return"placówek";
 		}
 
-		function run(){
+		function run(reset){
+			if(reset!==false) shownLimit=PAGE_SIZE;
 			var t=(q?q.value:"").toLowerCase().trim(),
 				maxDist=parseFloat(distSlider?distSlider.value:20),
 				maxPrice=parseFloat(priceSlider?priceSlider.value:600),
 				act=[];
 
 			cbs.forEach(function(c){if(c.checked)act.push(c.value);});
-			var n=0;
+			var n=0; matched=[];
 
 			items.forEach(function(el){
 				var ok=true;
@@ -584,8 +606,14 @@ function dp_render_gabinetow_v7( $atts ) {
 				});
 
 				el.style.display=ok?"":"none";
-				if(ok)n++;
+				if(ok){ n++; matched.push(el); }
 			});
+			matched.forEach(function(el,i){ if(i>=shownLimit) el.style.display="none"; });
+			if(moreBtn){
+				var rest=matched.length-shownLimit;
+				if(rest>0){ moreBtn.style.display=""; moreBtn.textContent="Pokaż więcej placówek ("+rest+")"; }
+				else { moreBtn.style.display="none"; }
+			}
 
 			if(cnt)cnt.textContent=String(n);
 			if(noun)noun.textContent=pl(n);
@@ -627,6 +655,8 @@ function dp_render_gabinetow_v7( $atts ) {
 		if(priceSlider) priceSlider.addEventListener("input",function(){ priceVal.textContent=this.value+" zł"; run(); });
 		if(distSlider) distSlider.addEventListener("input",function(){ distVal.textContent=this.value+" km"; run(); });
 		cbs.forEach(function(c){ c.addEventListener("change",run); });
+		if(moreBtn) moreBtn.addEventListener("click",function(){ shownLimit+=PAGE_SIZE; run(false); });
+		run();
 	})();
 	</script>';
 

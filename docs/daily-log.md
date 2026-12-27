@@ -3,6 +3,16 @@
 > Krótkie podsumowanie na koniec dnia, żeby rano od razu ruszyć z miejsca.
 > **Zasady współpracy:** jeden mały krok na wiadomość; zero-cost stack; IEC 62304; **każda zmiana pliku na GitHub (commit / PR) musi być opisana w języku polskim**; przy edycji snippetów WPCode zawsze podajemy **cały gotowy kod do podmiany** (długie snippety dzielone na **2 lub więcej krótszych bloków kodu**, żeby nic się nie ucięło przy kopiowaniu).
 
+## 2026-12-27 — Baza Warszawy 500: generator z deduplikacją, OSM/Overpass, DP-LIST-01 v7.4
+- `tools/fetch-legal-data.ps1`: nowe `-Dedupe` (klucz: znormalizowany adres + telefon), `-OutName`, priorytet wszystkich NFZ=1; poprawki PowerShell (`[bool]$Dedupe`, `.ToArray()` zamiast `@($lista)`).
+- Wygenerowano `dane-legalne/warszawa-500.csv`: 500 rekordów z 2505 po deduplikacji (usunięto 1288 duplikatów); NFZ=1: 74; specjalizacje: zachowawcza 444, chirurgia 25, protetyka 24, ortodoncja 22, periodontologia 8, dziecięca 5 (RPWDL nie ma endodoncji/implantologii/estetycznej jako specjalizacji — filtry bez danych do czasu przejęć).
+- `tools/enrich-osm.ps1`: OSM/Overpass (808 elementów → 704 POI z nazwą i współrzędnymi), dopasowanie po Geo + podobieństwie nazwy, tylko jawne tagi Godziny/Telefon/Email/Strona; siatka geo 0,005°.
+- `docs/data-sourcing-compliance.md`: OSM/Overpass dopuszczone także dla godzin/kontaktu (ODbL, atrybucja, bez scrapingu katalogów); telefon RPWDL `public=false` nadal niepublikowany.
+- `snippets/dp-list-01.php` v7.4: „Pokaż więcej” (24 karty, filtry resetują), wyświetlanie Telefon/Email/Strona z `post_content`.
+- Geokodowanie: Geo w **465/500** rekordów (437 nowych + 26 cache + 2 z OSM; 35 bez Geo).
+- Enrichment OSM: **81/500** dopasowanych (Geo + nazwa lub adres OSM); uzupełniono: godziny **40**, telefon **30**, e-mail **18**, strona **31**. OSM pokrycie ogółem: 451 godzin, 261 telefonów, 102 e-maile, 238 stron (na 808 elementów).
+- Commit: `cb5306d` (narzędzia + polityka); kolejny commit: baza 500 + enrichment + DP-LIST-01 v7.4.
+
 ## 2026-12-27 — DP-LIST-01 v7.3: filtr zabiegów i status geolokalizacji
 - Użytkownik ustawił w WordPressie adresy na HTTPS; potwierdzone: `http://dentpilot.pl/...` → **301** na HTTPS (to warunek działania `navigator.geolocation`; wcześniejszy brak filtrowania odległości wynikał z insecure context / `userLat=0`).
 - `DP-LIST-01` v7.3 (`snippets/dp-list-01.php`):

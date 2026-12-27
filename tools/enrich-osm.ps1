@@ -51,6 +51,17 @@ function Get-NameScore([string]$a, [string]$b) {
     foreach ($t in $ta) { if ($tb -contains $t) { $common++ } }
     return [double]$common / [double]([Math]::Min($ta.Count, $tb.Count))
 }
+function Get-RowAddrKey([string]$addr) {
+    if (-not $addr) { return '' }
+    $a = ($addr -replace '^\s*(ul\.|al\.|pl\.|os\.)\s*', '')
+    if ($a -match '^(.+?)\s+(\d+[A-Za-z]?(?:/\S+)?)\s*,') {
+        $st = Normalize-Text $Matches[1]
+        $hm = (($Matches[2] -replace '/.*$', '') -replace '[^0-9A-Za-z]', '').ToLowerInvariant()
+        if ($st -and $hm) { return $st + ' ' + $hm }
+    }
+    return ''
+}
+
 function Convert-OsmHours([string]$raw) {
     if (-not $raw) { return '' }
     $s = ($raw.Trim() -replace '\s+', ' ')
@@ -130,19 +141,33 @@ foreach ($e in $els) {
     foreach ($k in @('name','brand','operator')) { if (-not $name -and $t.$k) { $name = [string]$t.$k } }
     $nn = Normalize-Text $name
     if (-not $nn) { continue }
+    $stN = Normalize-Text (([string]$t.'addr:street') -replace '^\s*(ul\.|al\.|pl\.|os\.)\s*', '')
+    $hm = (([string]$t.'addr:housenumber' -replace '/.*$', '') -replace '[^0-9A-Za-z]', '').ToLowerInvariant()
+    $ak = if ($stN -and $hm) { $stN + ' ' + $hm } else { '' }
     $pois.Add([pscustomobject]@{
-        lat = $lat; lon = $lon; nameNorm = $nn; opening = [string]$t.opening_hours;
+        lat = $lat; lon = $lon; nameNorm = $nn; addrKey = $ak; opening = [string]$t.opening_hours;
         phone = [string](@($t.phone, $t.'contact:phone', $t.'contact:mobile') | Where-Object { $_ } | Select-Object -First 1);
         email = [string](@($t.email, $t.'contact:email') | Where-Object { $_ } | Select-Object -First 1);
         website = [string](@($t.website, $t.'contact:website') | Where-Object { $_ } | Select-Object -First 1)
     })
 }
 Write-Host ('[2/3] POI OSM z nazwa i wspolrzednymi: ' + $pois.Count)
+$grid = @{}; $addrCounts = @{}; $addrIndex = @{}
+foreach ($p in $pois) {
+    $gk = [string][Math]::Floor($p.lat / 0.005) + ':' + [string][Math]::Floor($p.lon / 0.005)
+    if (-not $grid.ContainsKey($gk)) { $grid[$gk] = New-Object 'System.Collections.Generic.List[object]' }
+    $grid[$gk].Add($p)
+    if ($p.addrKey) {
+        $addrCounts[$p.addrKey] = 1 + [int]$addrCounts[$p.addrKey]
+        if (-not $addrIndex.ContainsKey($p.addrKey)) { $addrIndex[$p.addrKey] = New-Object 'System.Collections.Generic.List[object]' }
+        $addrIndex[$p.addrKey].Add($p)
+    }
+}
 
 $rows = @(Import-Csv -LiteralPath $InputCsv -Encoding UTF8)
 $out = New-Object 'System.Collections.Generic.List[string]'
 $out.Add('post_title,post_content,miasto')
-$c = @{ matched = 0; hours = 0; phone = 0; email = 0; website = 0 }
+$c = @{ matched = 0; hours = 0; phone = 0; email = 0; website = 0; geo = 0 }
 foreach ($row in $rows) {
     $title = [string]$row.post_title
     $content = [string]$row.post_content
@@ -150,17 +175,38 @@ foreach ($row in $rows) {
     if ($content -match 'Geo:\s*(-?\d+(?:[.,]\d+)?)\s*,\s*(-?\d+(?:[.,]\d+)?)') {
         $lat = [double]($Matches[1] -replace ',', '.'); $lon = [double]($Matches[2] -replace ',', '.')
     }
-    $best = $null; $bestScore = -1.0
+    $addr = ''
+    if ($content -match 'Adres:\s*(.+?)<br>') { $addr = $Matches[1].Trim() }
+    $rowKey = if ($addr) { Get-RowAddrKey $addr } else { '' }
+    $tn = Normalize-Text $title
+    $near = New-Object 'System.Collections.Generic.List[object]'
     if ($lat -ne 0 -and $lon -ne 0) {
-        $tn = Normalize-Text $title
-        foreach ($p in $pois) {
+        $ci = [int][Math]::Floor($lat / 0.005); $cj = [int][Math]::Floor($lon / 0.005)
+        for ($di = -1; $di -le 1; $di++) {
+            for ($dj = -1; $dj -le 1; $dj++) {
+                $gk = [string]($ci + $di) + ':' + [string]($cj + $dj)
+                if ($grid.ContainsKey($gk)) { foreach ($q in $grid[$gk]) { $near.Add($q) } }
+            }
+        }
+    } elseif ($rowKey -and $addrIndex.ContainsKey($rowKey)) {
+        foreach ($q in $addrIndex[$rowKey]) { $near.Add($q) }
+    }
+    $best = $null; $bestScore = -1.0
+    foreach ($p in $near) {
+        $d = 0.0
+        if ($lat -ne 0 -and $lon -ne 0) {
             $d = Get-Dist $lat $lon $p.lat $p.lon
             if ($d -gt $MaxDistanceM) { continue }
-            $ns = Get-NameScore $tn $p.nameNorm
-            if ($ns -lt 0.34) { continue }
-            $sc = ($ns * 100.0) - ($d / 10.0)
-            if ($sc -gt $bestScore) { $bestScore = $sc; $best = $p }
         }
+        $addrOk = ($rowKey -and $p.addrKey -and $rowKey -eq $p.addrKey)
+        $cnt = if ($addrOk) { [int]$addrCounts[$p.addrKey] } else { 0 }
+        $ns = Get-NameScore $tn $p.nameNorm
+        $ok = $false
+        if ($addrOk -and ($ns -ge 0.2 -or $cnt -le 1)) { $ok = $true }
+        if (-not $ok -and $lat -ne 0 -and $lon -ne 0 -and $ns -ge 0.5 -and $d -le 60) { $ok = $true }
+        if (-not $ok) { continue }
+        $sc = ($ns * 100.0) + $(if ($addrOk) { 60.0 } else { 0.0 }) - ($d / 20.0)
+        if ($sc -gt $bestScore) { $bestScore = $sc; $best = $p }
     }
     if (-not $best) {
         $out.Add((CsvEsc $title) + ',' + (CsvEsc $content) + ',' + (CsvEsc ([string]$row.miasto)))
@@ -168,6 +214,13 @@ foreach ($row in $rows) {
     }
     $c.matched++
     $new = $content
+    if ($lat -eq 0 -and $best.lat -and $best.lon) {
+        $inv = [Globalization.CultureInfo]::InvariantCulture
+        $geoLine = 'Geo: ' + $best.lat.ToString('0.######', $inv) + ',' + $best.lon.ToString('0.######', $inv)
+        if ($new -match '<br>Specjalizacje:') { $new = $new -replace '<br>Specjalizacje:', ('<br>' + $geoLine + '<br>Specjalizacje:') }
+        else { $new += '<br>' + $geoLine }
+        $c.geo++
+    }
     $hrs = Convert-OsmHours $best.opening
     if ($hrs) {
         $new = [regex]::Replace($new, 'Godziny:\s*[^<]*', ('Godziny: ' + $hrs), 1)
@@ -192,6 +245,6 @@ foreach ($row in $rows) {
 }
 $enc = New-Object System.Text.UTF8Encoding($true)
 [System.IO.File]::WriteAllLines($InputCsv, $out, $enc)
-Write-Host ('[3/3] Dopasowane: ' + $c.matched + '/' + $rows.Count + '; godziny: ' + $c.hours + ', telefon: ' + $c.phone + ', email: ' + $c.email + ', strona: ' + $c.website)
+Write-Host ('[3/3] Dopasowane: ' + $c.matched + '/' + $rows.Count + '; godziny: ' + $c.hours + ', telefon: ' + $c.phone + ', email: ' + $c.email + ', strona: ' + $c.website + ', geo_dodane: ' + $c.geo)
 
 
