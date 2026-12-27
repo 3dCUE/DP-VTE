@@ -3,6 +3,11 @@
 > Krótkie podsumowanie na koniec dnia, żeby rano od razu ruszyć z miejsca.
 > **Zasady współpracy:** jeden mały krok na wiadomość; zero-cost stack; IEC 62304; **każda zmiana pliku na GitHub (commit / PR) musi być opisana w języku polskim**; przy edycji snippetów WPCode zawsze podajemy **cały gotowy kod do podmiany** (długie snippety dzielone na **2 lub więcej krótszych bloków kodu**, żeby nic się nie ucięło przy kopiowaniu).
 
+## 2026-12-27 — Naprawa tytułów bazy 500: cudzysłowy i duplikaty
+- Wykryto: CSV 500 wierszy → tylko **453 unikalne tytuły** (23 grupy duplikatów); WP All Import scala duplikaty → live **454 wpisy** (3 brakujące tytuły + 4 pozostałości), dlatego ponowny import „tylko nieistniejące” nic nie dodawał.
+- `tools/fix-titles.ps1`: usuwa cudzysłowy (proste i typograficzne) z `post_title` oraz z dopisywanej ulicy; duplikatom dopisuje ` – <ulica>`; wynik: **500 rekordów, 500 unikalnych tytułów, 0 cudzysłowów**.
+- Rekomendacja: usunąć wszystkie istniejące `placowka` (to baza importowa/testowa) i zaimportować `dane-legalne/warszawa-500.csv` od nowa — powinno powstać 500 wpisów.
+
 ## 2026-12-27 — Przegląd strony i poprawki ważne: DP-LIST-01 v7.5, DP-FAQ-01, DP-SCHEMA-01
 - Przegląd live: `/gabinety/warszawa/` 454 karty (REST `X-WP-Total: 454` z 500 w CSV); strony regionów (`pomorskie`, `radom-i-okolice`) pokazywały 454 karty Warszawy; FAQ mówiło „5 placówek” zamiast 454; brak meta description/JSON-LD na wizytówkach; brak sitemap CPT `placowka`/`miasto`; brak atrybucji OSM; `Cache-Control: no-store` na home i liście.
 - `DP-LIST-01` v7.5: domyślne `miasto` = pusty atrybut → slug strony; brak terminu/0 placówek → empty state (koniec wyświetlania Warszawy na stronach województw/miast).

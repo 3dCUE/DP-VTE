@@ -27,3 +27,8 @@
 - OSM/Overpass: 808 elementow, 704 POI z nazwa i wspolrzednymi; dopasowano 81/500 rekordow (Geo + podobienstwo nazwy lub adres OSM).
 - Uzupelniono z jawnych tagow OSM: godziny 40, telefon 30, e-mail 18, strona 31; Geo dodane dla 2 rekordow bez geokodowania.
 - Telefon RPWDL (`public=false`) nie jest publikowany; telefony pochodza wylacznie z jawnych tagow OSM.
+
+## Tytuly (2026-12-27)
+- `tools/fix-titles.ps1`: usunieto cudzyslowy z `post_title` (proste i typograficzne) oraz z dopisywanej ulicy; duplikatom nazw dopisano ` - <ulica>`.
+- Wynik: 500 rekordow, 500 unikalnych tytulow (wczesniej 453 unikalne przy 500 wierszach), 0 cudzyslowow w tytulach.
+- Uwaga: import do WP All Import wymaga usuniecia starych wpisow `placowka` i wgrania CSV od nowa (500 wpisow).
