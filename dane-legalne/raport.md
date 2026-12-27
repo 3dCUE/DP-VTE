@@ -1,13 +1,15 @@
 ﻿# Raport pobrania legalnych danych - Warszawa
 
-- Wygenerowano: 2026-12-27 11:09
-- Plik CSV: `warszawa-test-20.csv` (20 rekordow)
+- Wygenerowano: 2026-12-27 17:28
+- Plik CSV: `warszawa-500.csv` (500 rekordow)
 - Data danych RPWDL: 2025-11-06
 - RPWDL: wspolnicy 161728 (dentysci: 34635); praktyki dentystyczne: 34689; w miescie Warszawa: 3381
 - RPWDL adresy swiadczen w miescie Warszawa: 7170 wierszy; kandydaci (z telefonem, pierwszy adres na ksiedze): 3793
 - NFZ: umowy 2026 oddzial 07 (stomatologia): 695; unikalne NIP: 548
-- Kandydaci z flaga NFZ=1 (NIP/nazwa): 125 / 3793
-- Rekordy z flaga NFZ=1 w paczce: 10 / 20
+- Po deduplikacji (unikalny adres+telefon): 2505 kandydatow (usunieto duplikatow: 1288)
+- Kandydaci z flaga NFZ=1 (NIP/nazwa): 74 / 2505
+- Rekordy z flaga NFZ=1 w paczce: 74 / 500
+- Rozklad specjalizacji w paczce: zachowawcza: 444, chirurgia: 25, protetyka: 24, ortodoncja: 22, periodontologia: 8, stomatologia_dziecieca: 5
 
 ## Ograniczenia
 - Godziny: szablon domyslny `pn-pt: 08:00-18:00, sb: 09:00-14:00, nd: nieczynne` (do czasu przejecia wizytowki przez wlasciciela).

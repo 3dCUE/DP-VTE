@@ -34,6 +34,8 @@ param(
     [int]$NfzYear = 2026,
     [string]$HoursText = 'pn-pt: 08:00-18:00, sb: 09:00-14:00, nd: nieczynne',
     [string]$PriceTier = 'warszawa',
+    [string]$OutName = '',
+    [switch]$Dedupe,
     [switch]$ForceRefresh
 )
 
@@ -427,18 +429,32 @@ foreach ($c in $candidatesByKs.Values) {
     if ($m) { $nfzFlag = '1'; $nfzMethod = $m }
     $addr = Format-Address $c
     $content = 'Adres: ' + $addr + '<br>Godziny: ' + $HoursText + '<br>NFZ: ' + $nfzFlag + '<br>' + $priceBlock + '<br>Specjalizacje: ' + $specOut
+    $addrKey = (Normalize-Name ($c.ulica + ' ' + $c.budynek + ' ' + $c.lokal + ' ' + $c.kp)) + '|' + ($c.telefon -replace '\D', '')
     $candList.Add([pscustomobject]@{
         ksiega = $c.ksiega; title = $c.title; content = $content;
-        street = (Normalize-Name ($c.ulica + ' ' + $c.budynek)); opis = $c.opis;
+        street = (Normalize-Name ($c.ulica + ' ' + $c.budynek)); addressKey = $addrKey; opis = $c.opis;
         nfz = $nfzFlag; nfzMethod = $nfzMethod; specKeys = $specOut
     })
+}
+$dedupeRemoved = 0
+if ($Dedupe) {
+    $seenKey = New-Object 'System.Collections.Generic.HashSet[string]'
+    $uniqList = New-Object 'System.Collections.Generic.List[object]'
+    $ordered = @($candList | Sort-Object @{Expression={ if ($_.nfz -eq '1') {0} else {1} }}, @{Expression={ if ($_.opis -match '^9[89]') {0} else {1} }}, @{Expression={ $_.title }})
+    foreach ($it in $ordered) {
+        if ($seenKey.Add($it.addressKey)) { $uniqList.Add($it) }
+    }
+    $dedupeRemoved = $candList.Count - $uniqList.Count
+    $candList = $uniqList
 }
 $candNfzCount = @($candList | Where-Object { $_.nfz -eq '1' }).Count
 
 $preferred = @($candList | Where-Object { $_.opis -match '^9[89]' })
-$pool = if ($preferred.Count -ge $MaxRecords) { $preferred } else { @($candList) }
-$nfzPool   = @($pool | Where-Object { $_.nfz -eq '1' } | Sort-Object title)
-$otherPool = @($pool | Where-Object { $_.nfz -eq '0' } | Sort-Object title)
+$includeAllNfz = ([bool]$Dedupe) -or ($MaxRecords -ge 100)
+$useAllPool = $includeAllNfz -or (@($preferred).Count -lt $MaxRecords)
+if ($useAllPool) { $candPool = $candList.ToArray() } else { $candPool = $preferred }
+$nfzPool   = @($candPool | Where-Object { $_.nfz -eq '1' } | Sort-Object title)
+$otherPool = @($candPool | Where-Object { $_.nfz -eq '0' } | Sort-Object title)
 
 $selected = New-Object 'System.Collections.Generic.List[object]'
 $selKs    = New-Object 'System.Collections.Generic.HashSet[string]'
@@ -456,7 +472,7 @@ function Add-Selected($items, [int]$maxCount) {
 }
 
 if ($nfzPool.Count -gt 0) {
-    $nfzTarget = [Math]::Min($nfzPool.Count, [Math]::Max(1, [Math]::Min(10, [Math]::Floor($MaxRecords / 2))))
+    $nfzTarget = if ($includeAllNfz) { [Math]::Min($nfzPool.Count, $MaxRecords) } else { [Math]::Min($nfzPool.Count, [Math]::Max(1, [Math]::Min(10, [Math]::Floor($MaxRecords / 2)))) }
     Add-Selected -items $nfzPool -maxCount $nfzTarget
 }
 Add-Selected -items $otherPool -maxCount $MaxRecords
@@ -467,7 +483,7 @@ if ($selectedArr.Count -eq 0) { throw 'Brak kandydatow do zapisania - sprawdz fi
 
 Write-Host '[5/5] Zapis i weryfikacja...'
 $citySlug = ((Normalize-Name $City).ToLower() -replace '[^a-z0-9]+', '-').Trim('-')
-$csvName  = '{0}-test-{1}.csv' -f $citySlug, $MaxRecords
+$csvName  = if ($OutName) { $OutName } else { '{0}-test-{1}.csv' -f $citySlug, $MaxRecords }
 $csvPath  = Join-Path $OutDir $csvName
 $lines = New-Object 'System.Collections.Generic.List[string]'
 $lines.Add('post_title,post_content,miasto')
@@ -492,6 +508,7 @@ $zrodla = [ordered]@{
     csvFile = $csvName
     hoursDefault = $HoursText
     priceTier = $tierName
+    dedupe = if ($Dedupe) { 'unikalny adres (ulica, budynek, lokal, kod) + telefon; priorytet NFZ=1 i typy 98/99' } else { 'brak' }
     sources = @(
         [ordered]@{
             name = 'RPWDL - Rejestr Podmiotow Wykonujacych Dzialalnosc Lecznicza (indywidualne praktyki lekarskie)'
@@ -540,8 +557,11 @@ $raport.Add('- Data danych RPWDL: ' + $dataDate)
 $raport.Add('- RPWDL: wspolnicy ' + $wTotal + ' (dentysci: ' + $wDent + '); praktyki dentystyczne: ' + $pDent + '; w miescie ' + $City + ': ' + $pDentCity)
 $raport.Add('- RPWDL adresy swiadczen w miescie ' + $City + ': ' + $aDentCityRows + ' wierszy; kandydaci (z telefonem, pierwszy adres na ksiedze): ' + $candidatesByKs.Count)
 $raport.Add('- NFZ: umowy ' + $NfzYear + ' oddzial ' + $NfzBranch + ' (stomatologia): ' + @($agreements).Count + '; unikalne NIP: ' + $nfzNips.Count)
+$specDist = ($selectedArr | ForEach-Object { $_.specKeys -split ',\s*' } | Group-Object | Sort-Object Count -Descending | ForEach-Object { '{0}: {1}' -f $_.Name, $_.Count }) -join ', '
+$raport.Add('- Po deduplikacji (unikalny adres+telefon): ' + $candList.Count + ' kandydatow (usunieto duplikatow: ' + $dedupeRemoved + ')')
 $raport.Add('- Kandydaci z flaga NFZ=1 (NIP/nazwa): ' + $candNfzCount + ' / ' + $candList.Count)
 $raport.Add('- Rekordy z flaga NFZ=1 w paczce: ' + $nfzSelectedCount + ' / ' + $selectedArr.Count)
+$raport.Add('- Rozklad specjalizacji w paczce: ' + $specDist)
 $raport.Add('')
 $raport.Add('## Ograniczenia')
 $raport.Add('- Godziny: szablon domyslny `' + $HoursText + '` (do czasu przejecia wizytowki przez wlasciciela).')

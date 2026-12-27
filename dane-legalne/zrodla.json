@@ -1,10 +1,11 @@
 ﻿{
-    "generatedAt":  "2026-12-27T11:09:39",
+    "generatedAt":  "2026-12-27T17:28:01",
     "city":  "Warszawa",
-    "recordsInCsv":  20,
-    "csvFile":  "warszawa-test-20.csv",
+    "recordsInCsv":  500,
+    "csvFile":  "warszawa-500.csv",
     "hoursDefault":  "pn-pt: 08:00-18:00, sb: 09:00-14:00, nd: nieczynne",
     "priceTier":  "warszawa",
+    "dedupe":  "unikalny adres (ulica, budynek, lokal, kod) + telefon; priorytet NFZ=1 i typy 98/99",
     "sources":  [
                     {
                         "name":  "RPWDL - Rejestr Podmiotow Wykonujacych Dzialalnosc Lecznicza (indywidualne praktyki lekarskie)",
@@ -13,7 +14,7 @@
                         "resourceId":  "65531",
                         "resourceUrl":  "https://api.dane.gov.pl/media/resources/20250321/rpwdl2_CSV_Rpz_aktywne.zip",
                         "dataDate":  "2025-11-06",
-                        "downloadedAt":  "2026-12-26T13:55:57",
+                        "downloadedAt":  "2026-12-27T15:59:18",
                         "license":  "dane otwarte (dane.gov.pl)"
                     },
                     {
@@ -24,7 +25,7 @@
                         "serviceType":  "07",
                         "agreements":  695,
                         "uniqueNips":  548,
-                        "fetchedAt":  "2026-12-26T14:03:28"
+                        "fetchedAt":  "2026-12-27T16:07:35"
                     }
                 ],
     "methodology":  [

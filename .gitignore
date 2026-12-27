@@ -4,6 +4,9 @@ tools/_work/
 # Cache geokodowania (odtwarzalny skryptem tools/geocode-csv.ps1)
 dane-legalne/geo-cache.json
 
+# Cache OSM/Overpass (odtwarzalny skryptem tools/enrich-osm.ps1)
+dane-legalne/osm-dentists.json
+
 # Logi i zależności
 *.log
 node_modules/
