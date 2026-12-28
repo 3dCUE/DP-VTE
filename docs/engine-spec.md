@@ -22,9 +22,9 @@
 
 ## 3. Architektura danych: Edge + hybryda (RODO)
 - **Przed akceptacją:** brak uploadu zdjęć; brak zapisu w IndexedDB/localStorage po zamknięciu karty; sesja anonimowa.
-- **Po akceptacji:** upload przez uwierzytelniony endpoint (nonce, sesja, rate limit); walidacja MIME/rozmiaru (**v0.2: 1 nagranie wideo** ≤ 25 MB — WebM/MP4 po magic bytes + `finfo`; poster i do 5 klatek jako JPEG ≤ 5 MB, ponownie kodowane przez `wp_get_image_editor` → bez EXIF); losowe nazwy katalogu; katalog prywatny poza publicznym `/uploads/` (`.htaccess` deny + streaming przez PHP po tokenie/uprawnieniu, wideo z HTTP Range 206); brak ffmpeg → brak transkodowania i twardego wycinania metadanych z plików systemowych (ryzyko rezydualne: plik z systemowego aparatu może mieć metadane; nagrania z przeglądarki są czyste).
+- **Po akceptacji:** upload przez uwierzytelniony endpoint (nonce, sesja, rate limit); walidacja MIME/rozmiaru (**v0.2: 1 nagranie wideo** ≤ 25 MB — WebM/MP4 po magic bytes + `finfo`; poster i do 5 klatek jako JPEG ≤ 5 MB, ponownie kodowane przez `wp_get_image_editor` → bez EXIF); losowe nazwy katalogu; katalog prywatny poza publicznym `/uploads/` (`.htaccess` deny + streaming przez PHP po tokenie/uprawnieniu, wideo z HTTP Range 206); **v0.3 (E2):** jeśli na hostingu jest ffmpeg — WebM→MP4 (H.264, `-map_metadata -1`) oraz czyszczenie metadanych MP4 (`-c copy -map_metadata -1`); gdy ffmpeg brak — bez transkodowania (ryzyko rezydualne: plik z systemowego aparatu może mieć metadane; nagrania z przeglądarki są czyste).
   - **Decyzja o lokalizacji (2026-12-28, E1 `DP-ENGINE-01`):** dossier zapisywane w `wp-content/dp-private-dossier/lead-RRRRMMDD-<losowe>/` (`.htaccess` deny + pusty `index.php`, pliki `0600`, podgląd wyłącznie przez PHP po tokenie). **Wymóg wdrożeniowy:** sprawdzić na hostingu, że bezpośredni URL do pliku zwraca 403/404; jeśli hosting ignoruje `.htaccess` (nginx), dodać regułę `location ^~ /wp-content/dp-private-dossier/ { deny all; return 403; }` albo przenieść katalog poza publiczny root (opcja w `dp_engine01_private_dir()` — filtr/stała). Kopie zapasowe obejmujące `wp-content` podlegają tej samej retencji (dane zdrowotne — art. 9 RODO).
-- **Dostęp gabinetu:** prywatny CPT `dp_lead` + bezpieczny link z tokenem (ograniczona ważność) lub panel gabinetu (E2); brak publicznych URLi zdjęć.
+- **Dostęp gabinetu (E2 — wdrożone):** prywatny CPT `dp_lead` + link tokenowy `…/panel-gabinetu/?lead=ID&t=TOKEN` (`DP-PANEL-01`, `noindex`, ważny do końca retencji) + powiadomienie e-mail (`dp_engine01_notify_clinic` — krótkie, bez danych medycznych, tylko link do panelu); brak publicznych URLi plików. Mail idzie przez `wp_mail()` (wymaga SMTP).
 - **Retencja (trial):** domyślnie 30 dni dla zdjęć/dossier (konfigurowalne), automatyczne czyszczenie; prawo wycofania zgody i usunięcia.
 - **Hosting:** UE; kopie zapasowe objęte retencją; DPA z dostawcą hostingu.
 - **LLM (E4):** nigdy nie otrzymuje zdjęć, imienia, telefonu ani e-maila; tylko zanonimizowany tekst/struktura objawów.
@@ -85,8 +85,8 @@ Czasy i materiały to **szacunki robocze** demo; stomatolog potwierdzi je przed 
 - Do certyfikacji: UI/API bez diagnozy; stomatolog zawsze weryfikuje zdjęcia; wynik tylko „wstępna kwalifikacja”.
 
 ## 9. Roadmapa
-- **E1 (następny krok):** `DP-ENGINE-01` v0.1 — aparat+QC (Edge), wywiad, red flagi/reguły, 3 gabinety, zgody, prywatny lead+dossier, noindex; bez LLM.
-- **E2:** PWA (manifest/SW, offline shell) + panel/link gabinetu + rozszerzenie formularza właściciela.
+- **E1 (zrealizowane v0.3):** `DP-ENGINE-01` — overlay + nagranie wideo z głosem, QC klatek (Edge), wywiad na chipach, miasto geo/wyszukiwarka, red flagi/reguły, 3 gabinety, zgody, prywatne dossier (wideo+klatki+JSON), raport HTML, stream Range, powiadomienie e-mail, ffmpeg (WebM→MP4, metadane); bez LLM.
+- **E2 (zrealizowane, do wgrania):** `DP-PANEL-01` (panel/link gabinetu), `DP-PWA-01` (manifest/SW, offline shell), rozszerzenie `DP-FORM-01`/`DP-SEC-01`/`DP-ADMIN-CLAIMS` (deklarowane zabiegi/sprzęt/termin → routing).
 - **E3:** Edge AI (prototyp na urządzeniu; wynik jako „obserwacje do weryfikacji”, bez diagnozy).
 - **E4:** LLM tylko do języka (provider-agnostycznie, limit budżetu, DPA/UE, bez zdjęć/PII).
 - **E5:** konsultant kliniczny + walidacja + dokumentacja MDR/PARP.
