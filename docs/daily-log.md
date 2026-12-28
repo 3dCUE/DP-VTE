@@ -3,6 +3,15 @@
 > Krótkie podsumowanie na koniec dnia, żeby rano od razu ruszyć z miejsca.
 > **Zasady współpracy:** jeden mały krok na wiadomość; zero-cost stack; IEC 62304; **każda zmiana pliku na GitHub (commit / PR) musi być opisana w języku polskim**; przy edycji snippetów WPCode zawsze podajemy **cały gotowy kod do podmiany** (długie snippety dzielone na **2 lub więcej krótszych bloków kodu**, żeby nic się nie ucięło przy kopiowaniu).
 
+## 2026-12-28 — E1 v0.2.1: `DP-ENGINE-01` — mp4-first, limit POST (413), diagnostyka admina (limity + ffmpeg)
+- **Hosting potwierdzony (Site Health):** Apache (`.htaccess` działa), PHP 8.5.14 fpm-fcgi, `upload_max_filesize` **128M**, `post_max_size` **130M**, `memory_limit` 512M, `max_execution_time` 165 s, **Imagick dostępny**, brak Suhosin → nasz request (~3–4 MB) ma ogromny zapas; re-encode posteru/klatek idzie przez Imagick (bez EXIF).
+- **`MediaRecorder` mp4-first:** lista `mimeType` = `video/mp4;codecs=avc1.42E01E` → `video/mp4;codecs=avc1` → `video/mp4` → webm vp9/vp8/webm; jeśli wyjdzie WebM, UI pokazuje podglądową notkę „na iPhonie wideo może się nie odtworzyć (poster i klatki będą dostępne)”.
+- **Limit POST:** gdy `CONTENT_LENGTH` > `post_max_size` (PHP czyści wtedy `$_POST`/`$_FILES`), submit zwraca **413** z czytelnym komunikatem zamiast „sesja wygasła”; helper `dp_engine01_ini_bytes()`.
+- **Diagnostyka w adminie:** pasek `admin_notices` na liście „Dossier silnika” (tylko `manage_options`) pokazuje wersję, `upload_max_filesize`, `post_max_size` i **ścieżkę ffmpeg** (`dp_engine01_ffmpeg_path()`, `shell_exec('command -v ffmpeg')`, cache 24 h) — podstawa decyzji o transkodowaniu WebM→MP4 i czyszczeniu metadanych w E2.
+- **Limit zgłoszeń:** `apply_filters( 'dp_engine01_submit_limit', 10 )` — można podnieść w testach bez edycji snippetu.
+- **Walidacja:** Edge headless — składnia JS `errors=NONE`; `dpQcScore` + `dpQrMatrix` — wszystkie asercje PASS (emulacja testu statycznego w PowerShell: 0 braków). Test repo `tests/engine-ui.test.mjs` zaktualizowany do 0.2.1.
+- **Do wgrania użytkownik:** podmiana pliku `snippets/dp-engine-01.php` w WPCode (v0.2.1). **Do sprawdzenia:** bezpośredni URL pliku z `wp-content/dp-private-dossier/…` → 403 (Apache).
+
 ## 2026-12-28 — E1 v0.2: `DP-ENGINE-01` — overlay, nagranie wideo z głosem, QR-handoff, chipy, miasto geo, raport
 - **UX (mobile-first):** shortcode renderuje tylko CTA „Rozpocznij wstępną analizę” + **pełnoekranowy overlay** (prawdziwe „czyste okno” badania — tekst strony znika; ✕/Esc/„wstecz” w historii; blokada scrolla).
 - **Krok 1 = nagranie wideo** zamiast 3 zdjęć: `MediaRecorder` 8–10 s (min 3 s; twardy stop 8,5 s), 1280×720, 2,5 Mbps, negocjacja `mimeType` (`video/mp4` → webm vp9/vp8 → webm); przednia kamera domyślnie + **ekran jako lampa**, przełącznik na tylną z **latarką** (`torch` przez `applyConstraints`, gdy wspierana); fallback „Użyj aparatu telefonu” (`capture="environment"`).
