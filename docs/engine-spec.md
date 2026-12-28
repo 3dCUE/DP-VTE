@@ -1,0 +1,95 @@
+# Specyfikacja silnika DentPilot (E0 — wersja robocza R&D)
+
+> Status: **E0 / trial R&D** (2026-12-27). Dokument opisuje intended purpose, przepływ danych, zasady bezpieczeństwa i roadmapę. **Nie jest deklaracją wyrobu medycznego** — do czasu certyfikacji (MDR/CE) narzędzie działa jako „wstępna analiza przesiewowa / triage” i nie stawia diagnozy.
+
+## 1. Cel i status prawny
+- **Cel docelowy:** certyfikowany wyrób medyczny (MDSW, MDR 2017/745 + EU AI Act), finansowanie z PARP/inkubacji.
+- **Stan obecny:** brak konsultanta klinicznego i certyfikacji; budujemy namacalne demo do pokazania stomatologowi po E1/E2.
+- **Komunikacja UI/API (obowiązkowa):** „Wstępna kwalifikacja do konsultacji stomatologicznej — **nie diagnoza, nie porada medyczna**”; „Lekarz zawsze samodzielnie ocenia zdjęcia i stan pacjenta”; „W nagłych przypadkach dzwoń 112/999 lub zgłoś się na SOR/pomoc doraźną”.
+- **Intended purpose (trial):** wsparcie wyboru specjalisty i gabinetu na podstawie wywiadu i zdjęć z kamery smartfona oraz przekazanie gabinetowi wstępnej dokumentacji po akceptacji pacjenta.
+- **Poza zakresem trial:** diagnoza, planowanie leczenia, leki, automatyczne umawianie bez akceptacji pacjenta.
+
+## 2. Przepływ użytkownika
+1. Wejście na `/analiza-ai/` (landing PWA, indeksowalny) → „Rozpocznij wstępną analizę”.
+2. **Sesja anonimowa:** losowy `session_id` (UUID), bez konta i danych osobowych.
+3. **Zdjęcia (Edge):** kamera tylna (`getUserMedia`, HTTPS) lub fallback `<input type="file" capture="environment">`; sloty: (1) ząb/zęby — obowiązkowe, (2) dziąsła — opcjonalne, (3) gardło — opcjonalne. Lokalny QC na canvas: jasność, ostrość, rozdzielczość, kadr. **Surowe zdjęcia pozostają w pamięci przeglądarki i nie są wysyłane na serwer.**
+4. **Wywiad:** główny objaw, czas trwania, ból 0–10, obrzęk, gorączka, uraz, krwawienie, wiek (dziecko/dorosły), NFZ/prywatnie, miasto; opcjonalnie wolny opis.
+5. **Rdzeń regułowy:** red flagi → pilny komunikat; w przeciwnym razie mapowanie objaw → usługa/specjalista, pilność, orientacyjne widełki cenowe i czas/materiały („do potwierdzenia przez lekarza”).
+6. **Wynik:** rekomendowany specjalista/usługa + 3 dopasowane gabinety (miasto, usługa, NFZ, godziny, opcjonalnie odległość za zgodą) + CTA.
+7. **Akceptacja pacjenta:** wybór gabinetu i **odrębne zgody**: (a) RODO na kontakt, (b) na udostępnienie zdjęć i dossier wybranemu gabinetowi.
+8. **Dossier:** dopiero teraz zdjęcia + strukturalny JSON są wysyłane na serwer i zapisywane prywatnie; gabinet dostaje bezpieczny link/panel i może zadzwonić oraz umówić wizytę.
+9. **Po sesji:** brak zapisanych zdjęć w telefonie; na serwerze tylko lead/dossier wg retencji; wynik osobisty `noindex`.
+
+## 3. Architektura danych: Edge + hybryda (RODO)
+- **Przed akceptacją:** brak uploadu zdjęć; brak zapisu w IndexedDB/localStorage po zamknięciu karty; sesja anonimowa.
+- **Po akceptacji:** upload przez uwierzytelniony endpoint (nonce, sesja, rate limit); walidacja MIME/rozmiaru (max 3 pliki, np. 5 MB/plik); ponowne kodowanie po stronie serwera (usuwa EXIF), losowe nazwy; katalog prywatny poza publicznym `/uploads/` (`.htaccess` deny + streaming przez PHP po tokenie/uprawnieniu) lub równoważny mechanizm.
+- **Dostęp gabinetu:** prywatny CPT `dp_lead` + bezpieczny link z tokenem (ograniczona ważność) lub panel gabinetu (E2); brak publicznych URLi zdjęć.
+- **Retencja (trial):** domyślnie 30 dni dla zdjęć/dossier (konfigurowalne), automatyczne czyszczenie; prawo wycofania zgody i usunięcia.
+- **Hosting:** UE; kopie zapasowe objęte retencją; DPA z dostawcą hostingu.
+- **LLM (E4):** nigdy nie otrzymuje zdjęć, imienia, telefonu ani e-maila; tylko zanonimizowany tekst/struktura objawów.
+
+## 4. Red flagi (do walidacji klinicznej)
+Natychmiastowy komunikat o pilnej pomocy (112/999, SOR, stomatologiczna pomoc doraźna NFZ), bez standardowego leada:
+- obrzęk twarzy/szyi + gorączka, trudność w połykaniu/oddychaniu, szczękościsk,
+- uraz zęba/zębów (w tym ząb wybity) lub uraz szczęki/twarzy,
+- krwawienie, którego nie udaje się zatamować,
+- silny ból (≥8/10) z obrzękiem/gorączką lub szybko narastający obrzęk.
+Red flagi są nadrzędne wobec reguł i (w przyszłości) wobec wyniku LLM.
+
+## 5. Mapowanie objaw → usługa
+| Obszar / objaw | Klucz usługi (`DP-LIST-01`) | Specjalista | Uwagi |
+|---|---|---|---|
+| ból zęba, próchnica, plomba | `zachowawcza` → `endodoncja` | stomatolog / endodonta | ból nocny, długi → endodoncja |
+| leczenie kanałowe, ropień | `endodoncja` (fallback `zachowawcza`) | endodonta | obrzęk/gorączka → red flag |
+| ząb mądrości, ekstrakcja | `chirurgia` | chirurg stomatologiczny | |
+| dziągła, krwawienie, kamień | `periodontologia` / `higienizacja` | periodontolog / higienistka | |
+| brak zęba, implant | `implantologia` (fallback `chirurgia`/`protetyka`) | implantolog | CBCT — dopisać do dossier |
+| proteza, korona, most | `protetyka` | protetyk | |
+| krzywy zgryz, aparat | `ortodoncja` | ortodonta | |
+| wybielanie, licówki, bonding | `estetyczna` | stomatolog estetyczny | |
+| dziecko (do ~18 lat) | `stomatologia_dzieciecka` | stomatolog dziecięcy | |
+| RTG/CBCT, diagnostyka | `diagnostyka_rtg_cbct` | stomatolog/RTG | |
+- Brak placówek z daną usługą: fallback na `zachowawcza`/`chirurgia` + komunikat „potwierdź zakres usług w gabinecie”; nigdy pusta lista, jeśli w mieście są placówki.
+- Wynik reguł: `primary_service`, `service_keys[]`, `urgency` (`planowa`/`pilna`/`emergency`), `red_flag`, `price_min/max`, `summary`, `disclaimer` — bez nazwy choroby/diagnozy.
+
+## 6. Katalog procedur v0 (ROBOCZY — do weryfikacji klinicznej)
+Czasy i materiały to **szacunki robocze** demo; stomatolog potwierdzi je przed E5.
+
+| Usługa / etap | Orientacyjny czas fotela | Materiały / sprzęt |
+|---|---|---|
+| konsultacja | 15–30 min | przegląd, RTG (opcjonalnie) |
+| `zachowawcza` | 30–60 min | znieczulenie, koferdam, kompozyt, wiertła, lampa |
+| `endodoncja` | 60–120 min | znieczulenie, narzędzia endo, iryganty, opatrunek, RTG |
+| `endodoncja_mikroskopowa` | 90–150 min | mikroskop, narzędzia endo, iryganty |
+| `chirurgia` | 30–90 min | znieczulenie, narzędzia chirurgiczne, szwy, opatrunek |
+| `periodontologia` | 30–60 min | ultradźwięki, kirety, leki miejscowe |
+| `higienizacja` | 45–60 min | skaler, piaskarka, pasta, fluoryzacja |
+| `implantologia` | 60–120 min | implant, zestaw chirurgiczny, znieczulenie, szwy, CBCT |
+| `protetyka` (wizyta) | 60–90 min (2–4 wizyty) | skan/wyciski, materiały protetyczne, cement |
+| `ortodoncja` (konsultacja) | 30–60 min | skan 3D, zdjęcia, plan leczenia |
+| `estetyczna` | 30–90 min | kompozyt, lampa, wybielacz, licówki |
+| `stomatologia_dzieciecka` | 20–45 min | znieczulenie, lakowanie, opatrunki |
+| `diagnostyka_rtg_cbct` | 10–20 min | RTG/CBCT |
+
+## 7. Routing gabinetów i dossier
+- **Dobór:** `placowka` w mieście (taksonomia `miasto`); preferencja: usługa z `Specjalizacje`, NFZ (jeśli wybrane), godziny, odległość (jeśli zgoda na geolokalizację); top 3; link do `/placowka/<slug>/`.
+- **Dossier gabinetu:** zdjęcia (dentysta sam ocenia), wywiad (objaw, czas, ból, red flagi), wynik reguł oznaczony „wstępna informacja — do weryfikacji”, orientacyjny czas/materiały, dane kontaktowe pacjenta i zgody.
+- **Dostęp:** prywatny CPT `dp_lead` + bezpieczny link/panel (E2), audyt wyświetleń, retencja 30 dni (trial), brak publicznych URLi.
+- **Baza gabinetów:** routing wymaga deklarowanych zabiegów/sprzętu/czasu przez właściciela (rozszerzenie formularza przejęcia w E2); dane RPWDL są tylko startowe.
+
+## 8. RODO / AI Act / MDR — zasady od początku
+- Zdjęcia zębów/dziąseł/gardła i wynik triażu to **dane zdrowotne (art. 9 RODO)** — zgody, DPIA, informacja o retencji/prawach, możliwość wycofania.
+- Brak scrapowania obrazów medycznych z internetu; zbiór do przyszłego modelu tylko legalny, z zgodą/umową i governancją.
+- Dokumentacja pod MDR od E0: intended purpose, risk register, wymagania, testy, change control (IEC 62304/ISO 14971/62366, AI Act — high-risk).
+- Do certyfikacji: UI/API bez diagnozy; stomatolog zawsze weryfikuje zdjęcia; wynik tylko „wstępna kwalifikacja”.
+
+## 9. Roadmapa
+- **E1 (następny krok):** `DP-ENGINE-01` v0.1 — aparat+QC (Edge), wywiad, red flagi/reguły, 3 gabinety, zgody, prywatny lead+dossier, noindex; bez LLM.
+- **E2:** PWA (manifest/SW, offline shell) + panel/link gabinetu + rozszerzenie formularza właściciela.
+- **E3:** Edge AI (prototyp na urządzeniu; wynik jako „obserwacje do weryfikacji”, bez diagnozy).
+- **E4:** LLM tylko do języka (provider-agnostycznie, limit budżetu, DPA/UE, bez zdjęć/PII).
+- **E5:** konsultant kliniczny + walidacja + dokumentacja MDR/PARP.
+
+## 10. Otwarte do walidacji później
+- Dokładne czasy/materiały (konsultant), dobór modelu Edge AI i zbiór danych, szyfrowanie/retention zdjęć, SMTP do powiadomień, ostateczna forma panelu gabinetu.
+

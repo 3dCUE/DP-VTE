@@ -3,6 +3,12 @@
 > Krótkie podsumowanie na koniec dnia, żeby rano od razu ruszyć z miejsca.
 > **Zasady współpracy:** jeden mały krok na wiadomość; zero-cost stack; IEC 62304; **każda zmiana pliku na GitHub (commit / PR) musi być opisana w języku polskim**; przy edycji snippetów WPCode zawsze podajemy **cały gotowy kod do podmiany** (długie snippety dzielone na **2 lub więcej krótszych bloków kodu**, żeby nic się nie ucięło przy kopiowaniu).
 
+## 2026-12-27 — E0: specyfikacja silnika triażu (R&D / MDSW)
+- Wybór wariantu B: **Edge AI (kamera lokalnie) + rdzeń regułowy + opcjonalny LLM tylko do języka** (budżet, bez PII).
+- Utworzono `docs/engine-spec.md`: intended purpose (trial R&D, bez deklaracji diagnozy), przepływ użytkownika, Edge + hybrydowy upload zdjęć/dossier po zgodzie pacjenta, red flagi, mapowanie objaw → usługa, katalog procedur v0 (roboczy, do walidacji klinicznej), routing gabinetów, RODO/DPIA/MDR, roadmapa E1–E5.
+- Zaktualizowano `memory-bank/project_brief.md`, `active_context.md`, `progress.md` (wizja MDSW/PARP, brak konsultanta na starcie, etapy E0–E5).
+- Następny krok: **E1 — `DP-ENGINE-01` v0.1** (aparat+QC, wywiad, red flagi/reguły, 3 gabinety, zgody, prywatne dossier; bez LLM).
+
 ## 2026-12-27 — Naprawa tytułów bazy 500: cudzysłowy i duplikaty
 - Wykryto: CSV 500 wierszy → tylko **453 unikalne tytuły** (23 grupy duplikatów); WP All Import scala duplikaty → live **454 wpisy** (3 brakujące tytuły + 4 pozostałości), dlatego ponowny import „tylko nieistniejące” nic nie dodawał.
 - `tools/fix-titles.ps1`: usuwa cudzysłowy (proste i typograficzne) z `post_title` oraz z dopisywanej ulicy; duplikatom dopisuje ` – <ulica>`; wynik: **500 rekordów, 500 unikalnych tytułów, 0 cudzysłowów**.
