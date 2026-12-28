@@ -16,9 +16,13 @@ function forbidden(needle, label) {
 }
 
 // Wersja i shortcode
-must("'0.2'", 'wersja 0.2');
+must("'0.2.1'", 'wersja 0.2.1');
 must("add_shortcode( 'dentpilot_analiza_ai'");
 must("id=\"dp-eng-open\"");
+
+// v0.2.1: mp4-first, komunikat limitu POST, diagnostyka (limity + ffmpeg), filtr limitu zgłoszeń
+['video/mp4;codecs=avc1.42E01E', 'dp_engine01_ini_bytes', 'post_max_size', 'dp_engine01_ffmpeg_path', 'dp_engine01_admin_diag', "dp_engine01_submit_limit"].forEach((s) => must(s));
+must('Nagranie zapisane w WebM');
 
 // Overlay (czyste okno badania)
 ['id="dp-eng"', 'id="dp-eng-close"', 'dp-eng-lock', 'aria-label="Zamknij badanie"'].forEach((s) => must(s));

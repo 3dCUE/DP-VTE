@@ -1,6 +1,6 @@
 <?php
 /**
- * DP-ENGINE-01: Silnik wstępnej kwalifikacji stomatologicznej DentPilot.pl (E1, v0.2)
+ * DP-ENGINE-01: Silnik wstępnej kwalifikacji stomatologicznej DentPilot.pl (E1, v0.2.1)
  *
  * Zakres E1 (wg docs/engine-spec.md, trial R&D — BEZ LLM):
  *  1) nagranie wideo (8–10 s) z aparatu telefonu: MediaRecorder (przednia/tylna kamera, latarka,
@@ -12,15 +12,18 @@
  *     noindex, retencja 30 dni), raport HTML dla gabinetu pod tokenem (stream wideo z Range).
  *  v0.2: pełnoekranowy overlay (czyste okno badania), QR-handoff z desktopu na telefon.
  *
+ *  v0.2.1: mp4-first w MediaRecorder (video/mp4 z codecami), komunikat przy zbyt dużym POST,
+ *          diagnostyka w adminie (limity PHP + wykrywanie ffmpeg), filtr limitu zgłoszeń.
+ *
  * Shortcode: [dentpilot_analiza_ai]
- * Status docelowy: ACTIVE (wgrany w WPCode 2026-12-28, v0.2 do podmiany)
+ * Status docelowy: ACTIVE (wgrany w WPCode 2026-12-28, v0.2.1 do podmiany)
  */
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
 if ( ! defined( 'DP_ENGINE01_VERSION' ) ) {
-	define( 'DP_ENGINE01_VERSION', '0.2' );
+	define( 'DP_ENGINE01_VERSION', '0.2.1' );
 }
 
 /* -------------------------------------------------------------------------
@@ -165,6 +168,60 @@ function dp_engine01_admin_col( $col, $post_id ) {
 	} elseif ( $col === 'dp_retention' ) {
 		echo esc_html( (string) get_post_meta( $post_id, 'dp_retention_until', true ) );
 	}
+}
+
+/* v0.2.1: diagnostyka (limity PHP + ffmpeg) — pasek tylko na liście „Dossier silnika” dla admina */
+add_action( 'admin_notices', 'dp_engine01_admin_diag' );
+function dp_engine01_admin_diag() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+	$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+	if ( ! $screen || $screen->post_type !== 'dp_lead' ) {
+		return;
+	}
+	$ff = dp_engine01_ffmpeg_path();
+	echo '<div class="notice notice-info"><p><strong>DP-ENGINE-01 v' . esc_html( DP_ENGINE01_VERSION ) . ':</strong> upload_max_filesize=' . esc_html( (string) ini_get( 'upload_max_filesize' ) ) . ', post_max_size=' . esc_html( (string) ini_get( 'post_max_size' ) ) . ', ffmpeg=' . ( $ff !== '' ? esc_html( $ff ) : 'brak' ) . '</p></div>';
+}
+
+/* Wykrywanie ffmpeg (cache 24 h) — potrzebny w E2 do transkodowania WebM→MP4 i czyszczenia metadanych */
+function dp_engine01_ffmpeg_path() {
+	$cached = get_transient( 'dp_eng01_ffmpeg' );
+	if ( is_string( $cached ) ) {
+		return $cached;
+	}
+	$path = '';
+	if ( function_exists( 'shell_exec' ) ) {
+		$out = @shell_exec( 'command -v ffmpeg 2>/dev/null' );
+		if ( is_string( $out ) ) {
+			$out = trim( $out );
+			if ( $out !== '' && strpos( $out, "\n" ) === false && strlen( $out ) < 200 ) {
+				$path = $out;
+			}
+		}
+	}
+	set_transient( 'dp_eng01_ffmpeg', $path, DAY_IN_SECONDS );
+	return $path;
+}
+
+/* Zamiana notacji php.ini (128M, 1G, 512K) na bajty */
+function dp_engine01_ini_bytes( $val ) {
+	$val = trim( (string) $val );
+	if ( $val === '' ) {
+		return 0;
+	}
+	$unit = strtolower( substr( $val, -1 ) );
+	$num  = (int) $val;
+	if ( $unit === 'g' ) {
+		return $num * 1024 * 1024 * 1024;
+	}
+	if ( $unit === 'm' ) {
+		return $num * 1024 * 1024;
+	}
+	if ( $unit === 'k' ) {
+		return $num * 1024;
+	}
+	return (int) $val;
 }
 
 /* -------------------------------------------------------------------------
@@ -952,8 +1009,14 @@ function dp_engine01_store_video( $file, $dir ) {
 add_action( 'wp_ajax_dp_engine01_submit', 'dp_engine01_ajax_submit' );
 add_action( 'wp_ajax_nopriv_dp_engine01_submit', 'dp_engine01_ajax_submit' );
 function dp_engine01_ajax_submit() {
+	/* v0.2.1: gdy POST przekroczy post_max_size, PHP opróżnia $_POST/$_FILES — czytelny komunikat zamiast „sesja wygasła” */
+	$post_max = dp_engine01_ini_bytes( ini_get( 'post_max_size' ) );
+	$cont_len = isset( $_SERVER['CONTENT_LENGTH'] ) ? (int) $_SERVER['CONTENT_LENGTH'] : 0;
+	if ( $post_max > 0 && $cont_len > $post_max ) {
+		wp_send_json_error( array( 'message' => 'Nagranie przekracza limit serwera (post_max_size = ' . ini_get( 'post_max_size' ) . '). Skróć nagranie lub zwiększ limit na hostingu.' ), 413 );
+	}
 	dp_engine01_verify_nonce();
-	dp_engine01_rate_limit( 'submit', 10, HOUR_IN_SECONDS );
+	dp_engine01_rate_limit( 'submit', (int) apply_filters( 'dp_engine01_submit_limit', 10 ), HOUR_IN_SECONDS );
 
 	if ( ! empty( $_POST['dp_hp'] ) ) {
 		wp_send_json_error( array( 'message' => 'Żądanie odrzucone.' ), 400 );
@@ -2110,7 +2173,7 @@ function dp_engine01_render() {
 			});
 			if (urlSession) { setTimeout(function () { openOverlay(1); }, 250); }
 
-			var MIMES = ['video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+			var MIMES = ['video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
 			var MAX_REC_MS = 8500;
 			var rec = { stream: null, recorder: null, chunks: [], timers: [], facing: 'user', torch: false, watch: null, lastSpeak: 0, capturing: false, liveClass: '' };
 			var CUES_FRONT = [
@@ -2467,6 +2530,9 @@ function dp_engine01_render() {
 					qbox.textContent = 'QC OK — ' + m.duration + ' s, ' + m.width + '×' + m.height + ', klatek: ' + (m.frames.length + 1);
 				} else {
 					qbox.textContent = 'QC: ' + m.qc.issues.map(qcLabel).join(', ') + ' — popraw nagranie lub zaakceptuj ostrzeżenia';
+				}
+				if (m.mime && m.mime.indexOf('webm') > -1) {
+					document.getElementById('dp-eng-rec-msg').textContent = 'Nagranie zapisane w WebM — na iPhonie wideo może się nie odtworzyć (poster i klatki będą dostępne).';
 				}
 			}
 			document.getElementById('dp-eng-retake').addEventListener('click', function () {
