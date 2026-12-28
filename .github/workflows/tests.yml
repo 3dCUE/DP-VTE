@@ -20,3 +20,9 @@ jobs:
 
       - name: Run unit tests
         run: npm test
+
+      - name: Lint PHP snippet
+        run: php -l snippets/dp-engine-01.php
+
+      - name: Run PHP rules tests
+        run: php tests/engine-rules.php
