@@ -3,6 +3,14 @@
 > Krótkie podsumowanie na koniec dnia, żeby rano od razu ruszyć z miejsca.
 > **Zasady współpracy:** jeden mały krok na wiadomość; zero-cost stack; IEC 62304; **każda zmiana pliku na GitHub (commit / PR) musi być opisana w języku polskim**; przy edycji snippetów WPCode zawsze podajemy **cały gotowy kod do podmiany** (długie snippety dzielone na **2 lub więcej krótszych bloków kodu**, żeby nic się nie ucięło przy kopiowaniu).
 
+## 2026-12-28 — Decyzja: lokalizacja prywatnego dossier (E1) = `wp-content/dp-private-dossier/`
+
+- Po wdrożeniu E1 (wgranie `DP-ENGINE-01` w WPCode + podmiana `/analiza-ai/` na shortcode `[dentpilot_analiza_ai]` — zrobione przez użytkownika) wybrano **pozostawienie dossier w `wp-content/dp-private-dossier/`** (bez zmian w kodzie; wariant „katalog poza public_html” odłożony).
+- Zabezpieczenia w kodzie: `.htaccess` (`Require all denied` / `Deny from all`), pusty `index.php`, losowy podkatalog `lead-RRRRMMDD-<12 znaków>`, pliki `0600`, podgląd tylko przez PHP po tokenie (`admin-post.php?action=dp_engine01_dossier`), retencja 30 dni.
+- **Do weryfikacji po stronie użytkownika:** bezpośredni URL do pliku (`/wp-content/dp-private-dossier/.../photo-zeby.jpg`) ma zwracać 403/404. Jeśli hosting ignoruje `.htaccess` (nginx) → reguła `location ^~ /wp-content/dp-private-dossier/ { deny all; return 403; }` lub powrót do wariantu katalogu poza publicznym rootem.
+- Ryzyko przyjęte świadomie: `wp-content` wchodzi w standardowe backupy hostingu — dane zdrowotne w kopiach podlegają tej samej retencji (RODO/DPIA).
+- Zapisano w `docs/engine-spec.md` §3; brak zmian w `snippets/dp-engine-01.php`.
+
 ## 2026-12-28 — E1: `DP-ENGINE-01` v0.1 (silnik bez LLM: aparat+QC, wywiad, reguły, 3 gabinety, zgody, prywatne dossier)
 - Nowy snippet `snippets/dp-engine-01.php` (do wgrania w WPCode): shortcode `[dentpilot_analiza_ai]` + prywatny CPT `dp_lead` + AJAX `dp_engine01_triage` / `dp_engine01_submit` + podgląd dossier `admin-post.php?action=dp_engine01_dossier` + cron `dp_engine01_retention_cron`.
 - **Frontend (Edge, Vanilla JS):** 3 sloty zdjęć (ząb/zęby — obowiązkowy, dziąsła, gardło); kamera `getUserMedia` (tylna) + fallback `<input type="file" capture="environment">`; QC na canvas (jasność, ostrość = wariancja Laplace'a, rozdzielczość) w bloku `/* DP-QC-START */ … /* DP-QC-END */`; zdjęcia pozostają w pamięci przeglądarki do kliknięcia „Wyślij dossier” (brak localStorage/IndexedDB, brak uploadu przed zgodą).

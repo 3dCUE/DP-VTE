@@ -23,6 +23,7 @@
 ## 3. Architektura danych: Edge + hybryda (RODO)
 - **Przed akceptacją:** brak uploadu zdjęć; brak zapisu w IndexedDB/localStorage po zamknięciu karty; sesja anonimowa.
 - **Po akceptacji:** upload przez uwierzytelniony endpoint (nonce, sesja, rate limit); walidacja MIME/rozmiaru (max 3 pliki, np. 5 MB/plik); ponowne kodowanie po stronie serwera (usuwa EXIF), losowe nazwy; katalog prywatny poza publicznym `/uploads/` (`.htaccess` deny + streaming przez PHP po tokenie/uprawnieniu) lub równoważny mechanizm.
+  - **Decyzja o lokalizacji (2026-12-28, E1 `DP-ENGINE-01`):** dossier zapisywane w `wp-content/dp-private-dossier/lead-RRRRMMDD-<losowe>/` (`.htaccess` deny + pusty `index.php`, pliki `0600`, podgląd wyłącznie przez PHP po tokenie). **Wymóg wdrożeniowy:** sprawdzić na hostingu, że bezpośredni URL do pliku zwraca 403/404; jeśli hosting ignoruje `.htaccess` (nginx), dodać regułę `location ^~ /wp-content/dp-private-dossier/ { deny all; return 403; }` albo przenieść katalog poza publiczny root (opcja w `dp_engine01_private_dir()` — filtr/stała). Kopie zapasowe obejmujące `wp-content` podlegają tej samej retencji (dane zdrowotne — art. 9 RODO).
 - **Dostęp gabinetu:** prywatny CPT `dp_lead` + bezpieczny link z tokenem (ograniczona ważność) lub panel gabinetu (E2); brak publicznych URLi zdjęć.
 - **Retencja (trial):** domyślnie 30 dni dla zdjęć/dossier (konfigurowalne), automatyczne czyszczenie; prawo wycofania zgody i usunięcia.
 - **Hosting:** UE; kopie zapasowe objęte retencją; DPA z dostawcą hostingu.
