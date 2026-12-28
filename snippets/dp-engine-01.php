@@ -1,22 +1,26 @@
 <?php
 /**
- * DP-ENGINE-01: Silnik wstępnej kwalifikacji stomatologicznej DentPilot.pl (E1, v0.1)
+ * DP-ENGINE-01: Silnik wstępnej kwalifikacji stomatologicznej DentPilot.pl (E1, v0.2)
  *
  * Zakres E1 (wg docs/engine-spec.md, trial R&D — BEZ LLM):
- *  1) aparat + QC jakości zdjęcia lokalnie w przeglądarce (Edge — zdjęcia nie opuszczają urządzenia),
- *  2) wywiad, 3) red flagi + reguły (specjalista/usługa/pilność/widełki/czas+materiały),
- *  4) 3 dopasowane gabinety z bazy `placowka`, 5) zgody (kontakt + zdjęcia/dossier),
- *  6) prywatne dossier (zdjęcia + JSON) w CPT `dp_lead` (poza /uploads/, noindex, retencja 30 dni).
+ *  1) nagranie wideo (8–10 s) z aparatu telefonu: MediaRecorder (przednia/tylna kamera, latarka,
+ *     ekran-lampa) + wskazówki głosowe/napisy/wibracje + QC klatek lokalnie (Edge),
+ *  2) wywiad (chipy objawu i czasu, miasto z geolokalizacji lub wyszukiwarki),
+ *  3) red flagi + reguły (specjalista/usługa/pilność/widełki/czas+materiały),
+ *  4) 3 dopasowane gabinety z bazy `placowka`, 5) zgody (kontakt + nagranie/dossier),
+ *  6) prywatne dossier (wideo + poster + klatki + JSON) w CPT `dp_lead` (poza /uploads/,
+ *     noindex, retencja 30 dni), raport HTML dla gabinetu pod tokenem (stream wideo z Range).
+ *  v0.2: pełnoekranowy overlay (czyste okno badania), QR-handoff z desktopu na telefon.
  *
  * Shortcode: [dentpilot_analiza_ai]
- * Status docelowy: ACTIVE (do wgrania w WPCode)
+ * Status docelowy: ACTIVE (wgrany w WPCode 2026-12-28, v0.2 do podmiany)
  */
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
 if ( ! defined( 'DP_ENGINE01_VERSION' ) ) {
-	define( 'DP_ENGINE01_VERSION', '0.1' );
+	define( 'DP_ENGINE01_VERSION', '0.2' );
 }
 
 /* -------------------------------------------------------------------------
@@ -683,8 +687,10 @@ function dp_engine01_find_cabinets( $city, $service_keys, $want_nfz = false, $la
 	return $out;
 }
 
+
 /* -------------------------------------------------------------------------
- * 5. Warstwa AJAX: triage (bez zapisu) i submit (dossier po zgodach)
+ * 5. Warstwa AJAX: triage (bez zapisu), miasta (geo + wyszukiwarka),
+ *    submit (dossier: wideo + poster + klatki — dopiero po zgodach)
  * ---------------------------------------------------------------------- */
 
 function dp_engine01_client_ip() {
@@ -740,43 +746,206 @@ function dp_engine01_ajax_triage() {
 	);
 }
 
-/* Zapis zdjęcia do prywatnego katalogu: walidacja MIME/rozmiaru + ponowne kodowanie (bez EXIF) */
-function dp_engine01_store_photo( $file, $slot, $dir ) {
-	$slot = preg_replace( '/[^a-z]/', '', (string) $slot );
+/* Miasta: lista terminów taksonomii `miasto` (cache 1 h) + normalizacja (bez polskich znaków) */
+function dp_engine01_city_terms() {
+	$cached = get_transient( 'dp_eng01_city_terms' );
+	if ( is_array( $cached ) ) {
+		return $cached;
+	}
+	$terms = get_terms(
+		array(
+			'taxonomy'   => 'miasto',
+			'hide_empty' => false,
+			'number'     => 0,
+		)
+	);
+	$out = array();
+	if ( is_array( $terms ) && ! is_wp_error( $terms ) ) {
+		foreach ( $terms as $t ) {
+			$out[] = array( 'slug' => $t->slug, 'name' => $t->name, 'count' => (int) $t->count );
+		}
+	}
+	set_transient( 'dp_eng01_city_terms', $out, HOUR_IN_SECONDS );
+	return $out;
+}
+
+function dp_engine01_norm( $s ) {
+	$s = function_exists( 'remove_accents' ) ? remove_accents( (string) $s ) : (string) $s;
+	return mb_strtolower( trim( $s ), 'UTF-8' );
+}
+
+add_action( 'wp_ajax_dp_engine01_city_search', 'dp_engine01_ajax_city_search' );
+add_action( 'wp_ajax_nopriv_dp_engine01_city_search', 'dp_engine01_ajax_city_search' );
+function dp_engine01_ajax_city_search() {
+	dp_engine01_verify_nonce();
+	dp_engine01_rate_limit( 'city', 90, MINUTE_IN_SECONDS );
+	$q = dp_engine01_norm( dp_engine01_post_val( 'q', 60 ) );
+	if ( mb_strlen( $q, 'UTF-8' ) < 2 ) {
+		wp_send_json_success( array( 'items' => array() ) );
+	}
+	$items = array();
+	foreach ( dp_engine01_city_terms() as $t ) {
+		$n      = dp_engine01_norm( $t['name'] );
+		$slug_n = dp_engine01_norm( str_replace( '-', ' ', $t['slug'] ) );
+		$pos    = strpos( $n, $q );
+		if ( $pos === false && strpos( $slug_n, $q ) === false ) {
+			continue;
+		}
+		$items[] = array(
+			'slug'  => $t['slug'],
+			'name'  => $t['name'],
+			'count' => $t['count'],
+			'rank'  => ( $pos === 0 ) ? 0 : 1,
+		);
+	}
+	usort(
+		$items,
+		function ( $a, $b ) {
+			if ( $a['rank'] !== $b['rank'] ) {
+				return $a['rank'] <=> $b['rank'];
+			}
+			if ( $a['count'] !== $b['count'] ) {
+				return $b['count'] <=> $a['count'];
+			}
+			return strcmp( $a['name'], $b['name'] );
+		}
+	);
+	wp_send_json_success( array( 'items' => array_slice( $items, 0, 10 ) ) );
+}
+
+/* Najbliższe miasto na podstawie współrzędnych (najbliższa placówka z meta geo; cache 1 h) */
+add_action( 'wp_ajax_dp_engine01_locate', 'dp_engine01_ajax_locate' );
+add_action( 'wp_ajax_nopriv_dp_engine01_locate', 'dp_engine01_ajax_locate' );
+function dp_engine01_ajax_locate() {
+	dp_engine01_verify_nonce();
+	dp_engine01_rate_limit( 'locate', 20, MINUTE_IN_SECONDS );
+	$lat = ( isset( $_POST['lat'] ) && is_numeric( $_POST['lat'] ) ) ? (float) $_POST['lat'] : null;
+	$lon = ( isset( $_POST['lon'] ) && is_numeric( $_POST['lon'] ) ) ? (float) $_POST['lon'] : null;
+	if ( $lat === null || $lon === null || abs( $lat ) > 90 || abs( $lon ) > 180 ) {
+		wp_send_json_error( array( 'message' => 'Brak poprawnych współrzędnych.' ), 400 );
+	}
+	$key    = 'dp_eng01_loc_' . md5( round( $lat, 2 ) . '_' . round( $lon, 2 ) );
+	$cached = get_transient( $key );
+	if ( is_array( $cached ) ) {
+		wp_send_json_success( $cached );
+	}
+	$ids       = get_posts(
+		array(
+			'post_type'      => 'placowka',
+			'post_status'    => 'publish',
+			'posts_per_page' => 600,
+			'fields'         => 'ids',
+			'no_found_rows'  => true,
+			'meta_query'     => array(
+				array( 'key' => 'szerokosc_geo', 'compare' => 'EXISTS' ),
+				array( 'key' => 'dlugosc_geo', 'compare' => 'EXISTS' ),
+			),
+		)
+	);
+	$best      = 0;
+	$best_dist = null;
+	foreach ( $ids as $id ) {
+		$glat = (float) get_post_meta( $id, 'szerokosc_geo', true );
+		$glon = (float) get_post_meta( $id, 'dlugosc_geo', true );
+		if ( ! $glat || ! $glon ) {
+			continue;
+		}
+		$d = dp_engine01_haversine( $lat, $lon, $glat, $glon );
+		if ( $best_dist === null || $d < $best_dist ) {
+			$best_dist = $d;
+			$best      = (int) $id;
+		}
+	}
+	$out = array( 'city' => '', 'city_label' => '', 'distance' => null );
+	if ( $best ) {
+		$terms = wp_get_post_terms( $best, 'miasto', array( 'fields' => 'all' ) );
+		if ( is_array( $terms ) && ! empty( $terms ) && ! is_wp_error( $terms ) ) {
+			$out['city']       = $terms[0]->slug;
+			$out['city_label'] = $terms[0]->name;
+		}
+		$out['distance'] = round( (float) $best_dist, 1 );
+	}
+	set_transient( $key, $out, HOUR_IN_SECONDS );
+	wp_send_json_success( $out );
+}
+
+/* Zapis obrazu (poster/klatka) do katalogu prywatnego: walidacja + ponowne kodowanie (bez EXIF) */
+function dp_engine01_store_image( $file, $basename, $dir ) {
+	$basename = preg_replace( '/[^a-z0-9\-]/', '', strtolower( (string) $basename ) );
 	if ( empty( $file['tmp_name'] ) || ! is_uploaded_file( $file['tmp_name'] ) ) {
-		return new WP_Error( 'dp_upload', 'Nieprawidłowy plik zdjęcia.' );
+		return new WP_Error( 'dp_upload', 'Nieprawidłowy plik obrazu.' );
 	}
 	if ( (int) $file['size'] > 5 * MB_IN_BYTES ) {
-		return new WP_Error( 'dp_upload', 'Zdjęcie jest za duże (maks. 5 MB).' );
+		return new WP_Error( 'dp_upload', 'Obraz jest za duży (maks. 5 MB).' );
 	}
 	$info = @getimagesize( $file['tmp_name'] );
 	if ( ! $info || ! in_array( (int) $info[2], array( IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP ), true ) ) {
-		return new WP_Error( 'dp_upload', 'Dozwolone są tylko zdjęcia JPG/PNG/WebP.' );
+		return new WP_Error( 'dp_upload', 'Dozwolone są tylko obrazy JPG/PNG/WebP.' );
 	}
 	if ( (int) $info[0] < 200 || (int) $info[1] < 200 ) {
-		return new WP_Error( 'dp_upload', 'Zdjęcie ma zbyt niską rozdzielczość.' );
+		return new WP_Error( 'dp_upload', 'Obraz ma zbyt niską rozdzielczość.' );
 	}
 	$editor = wp_get_image_editor( $file['tmp_name'] );
 	if ( is_wp_error( $editor ) ) {
-		return new WP_Error( 'dp_upload', 'Nie udało się przetworzyć zdjęcia po stronie serwera.' );
+		return new WP_Error( 'dp_upload', 'Nie udało się przetworzyć obrazu po stronie serwera.' );
 	}
 	$size = $editor->get_size();
 	if ( ! empty( $size['width'] ) && ( $size['width'] > 1920 || $size['height'] > 1920 ) ) {
 		$editor->resize( 1920, 1920, false );
 	}
 	$editor->set_quality( 85 );
-	$dest  = trailingslashit( $dir ) . 'photo-' . $slot . '.jpg';
+	$dest  = trailingslashit( $dir ) . $basename . '.jpg';
 	$saved = $editor->save( $dest, 'image/jpeg' );
 	if ( is_wp_error( $saved ) || empty( $saved['path'] ) ) {
-		return new WP_Error( 'dp_upload', 'Nie udało się zapisać zdjęcia.' );
+		return new WP_Error( 'dp_upload', 'Nie udało się zapisać obrazu.' );
 	}
 	@chmod( $saved['path'], 0600 );
 	return array(
-		'slot'   => $slot,
 		'file'   => basename( $saved['path'] ),
 		'bytes'  => (int) @filesize( $saved['path'] ),
 		'width'  => (int) ( $saved['width'] ?? 0 ),
 		'height' => (int) ( $saved['height'] ?? 0 ),
+	);
+}
+
+/* Zapis nagrania wideo do katalogu prywatnego: rozmiar, MIME (finfo) + magic bytes (EBML/ftyp) */
+function dp_engine01_store_video( $file, $dir ) {
+	if ( empty( $file['tmp_name'] ) || ! is_uploaded_file( $file['tmp_name'] ) ) {
+		return new WP_Error( 'dp_upload', 'Nieprawidłowy plik wideo.' );
+	}
+	if ( (int) $file['size'] > 25 * MB_IN_BYTES ) {
+		return new WP_Error( 'dp_upload', 'Nagranie jest za duże (maks. 25 MB).' );
+	}
+	if ( (int) $file['size'] < 2048 ) {
+		return new WP_Error( 'dp_upload', 'Nagranie jest zbyt krótkie lub uszkodzone.' );
+	}
+	$head    = (string) @file_get_contents( $file['tmp_name'], false, null, 0, 16 );
+	$is_webm = ( strpos( $head, "\x1A\x45\xDF\xA3" ) === 0 );
+	$is_mp4  = ( strpos( $head, 'ftyp' ) !== false );
+	if ( ! $is_webm && ! $is_mp4 ) {
+		return new WP_Error( 'dp_upload', 'Dozwolone są tylko nagrania WebM/MP4.' );
+	}
+	$mime = '';
+	if ( function_exists( 'finfo_open' ) ) {
+		$finfo = @finfo_open( FILEINFO_MIME_TYPE );
+		if ( $finfo ) {
+			$mime = (string) @finfo_file( $finfo, $file['tmp_name'] );
+			@finfo_close( $finfo );
+		}
+	}
+	if ( $mime !== '' && strpos( $mime, 'video/' ) !== 0 && strpos( $mime, 'application/octet-stream' ) !== 0 ) {
+		return new WP_Error( 'dp_upload', 'Nieprawidłowy typ pliku wideo.' );
+	}
+	$ext  = $is_webm ? 'webm' : 'mp4';
+	$dest = trailingslashit( $dir ) . 'video-zeby.' . $ext;
+	if ( ! @move_uploaded_file( $file['tmp_name'], $dest ) ) {
+		return new WP_Error( 'dp_upload', 'Nie udało się zapisać nagrania.' );
+	}
+	@chmod( $dest, 0600 );
+	return array(
+		'file'  => basename( $dest ),
+		'mime'  => $is_webm ? 'video/webm' : 'video/mp4',
+		'bytes' => (int) @filesize( $dest ),
 	);
 }
 
@@ -792,7 +961,7 @@ function dp_engine01_ajax_submit() {
 	$consent_contact = dp_engine01_post_bool( 'consent_contact' );
 	$consent_photos  = dp_engine01_post_bool( 'consent_photos' );
 	if ( ! $consent_contact || ! $consent_photos ) {
-		wp_send_json_error( array( 'message' => 'Wymagane są obie zgody (kontakt oraz udostępnienie zdjęć i dossier gabinetowi).' ), 400 );
+		wp_send_json_error( array( 'message' => 'Wymagane są obie zgody (kontakt oraz udostępnienie nagrania i dossier gabinetowi).' ), 400 );
 	}
 
 	$name  = dp_engine01_post_val( 'c_name', 80 );
@@ -820,36 +989,65 @@ function dp_engine01_ajax_submit() {
 	dp_engine01_protect_dir( $paths['base'] );
 	dp_engine01_protect_dir( $paths['dir'] );
 
-	$photos = array();
-	$fields = array( 'zeby' => 'dp_photo_zeby', 'dziasla' => 'dp_photo_dziasla', 'gardlo' => 'dp_photo_gardlo' );
-	foreach ( $fields as $slot => $field ) {
+	if ( empty( $_FILES['dp_video'] ) || ! isset( $_FILES['dp_video']['error'] ) || (int) $_FILES['dp_video']['error'] === UPLOAD_ERR_NO_FILE ) {
+		dp_engine01_rm_dir( $paths['dir'] );
+		wp_send_json_error( array( 'message' => 'Brak nagrania — wróć do kroku 1 i nagraj film.' ), 400 );
+	}
+	$video = dp_engine01_store_video( $_FILES['dp_video'], $paths['dir'] );
+	if ( is_wp_error( $video ) ) {
+		dp_engine01_rm_dir( $paths['dir'] );
+		wp_send_json_error( array( 'message' => $video->get_error_message() ), 400 );
+	}
+
+	if ( empty( $_FILES['dp_poster'] ) || ! isset( $_FILES['dp_poster']['error'] ) || (int) $_FILES['dp_poster']['error'] === UPLOAD_ERR_NO_FILE ) {
+		dp_engine01_rm_dir( $paths['dir'] );
+		wp_send_json_error( array( 'message' => 'Brak klatki nagrania (poster) — nagraj film ponownie.' ), 400 );
+	}
+	$poster = dp_engine01_store_image( $_FILES['dp_poster'], 'poster-zeby', $paths['dir'] );
+	if ( is_wp_error( $poster ) ) {
+		dp_engine01_rm_dir( $paths['dir'] );
+		wp_send_json_error( array( 'message' => $poster->get_error_message() ), 400 );
+	}
+
+	$frames = array();
+	$times  = array();
+	$meta   = json_decode( isset( $_POST['media_meta'] ) && ! is_array( $_POST['media_meta'] ) ? wp_unslash( $_POST['media_meta'] ) : '', true );
+	if ( is_array( $meta ) && isset( $meta['frames'] ) && is_array( $meta['frames'] ) ) {
+		$times = array_slice( $meta['frames'], 0, 5 );
+	}
+	for ( $i = 0; $i < 5; $i++ ) {
+		$field = 'dp_frame_' . $i;
 		if ( empty( $_FILES[ $field ] ) || ! isset( $_FILES[ $field ]['error'] ) || (int) $_FILES[ $field ]['error'] === UPLOAD_ERR_NO_FILE ) {
 			continue;
 		}
-		$up = dp_engine01_store_photo( $_FILES[ $field ], $slot, $paths['dir'] );
-		if ( is_wp_error( $up ) ) {
+		$fr = dp_engine01_store_image( $_FILES[ $field ], 'frame-' . $i, $paths['dir'] );
+		if ( is_wp_error( $fr ) ) {
 			dp_engine01_rm_dir( $paths['dir'] );
-			wp_send_json_error( array( 'message' => $up->get_error_message() ), 400 );
+			wp_send_json_error( array( 'message' => $fr->get_error_message() ), 400 );
 		}
-		$photos[ $slot ] = $up;
-	}
-	if ( empty( $photos['zeby'] ) ) {
-		dp_engine01_rm_dir( $paths['dir'] );
-		wp_send_json_error( array( 'message' => 'Dodaj zdjęcie zębów (slot obowiązkowy) lub wróć do kroku zdjęć.' ), 400 );
+		$fr['t']      = isset( $times[ $i ] ) && is_numeric( $times[ $i ] ) ? round( (float) $times[ $i ], 2 ) : null;
+		$frames[ $i ] = $fr;
 	}
 
 	$qc = array();
-	foreach ( array( 'zeby', 'dziasla', 'gardlo' ) as $slot ) {
-		$raw_field = 'qc_' . $slot;
-		if ( isset( $_POST[ $raw_field ] ) && ! is_array( $_POST[ $raw_field ] ) ) {
-			$raw = json_decode( wp_unslash( $_POST[ $raw_field ] ), true );
-			if ( is_array( $raw ) ) {
-				$issues      = isset( $raw['issues'] ) ? array_slice( (array) $raw['issues'], 0, 5 ) : array();
-				$qc[ $slot ] = array(
-					'ok'         => ! empty( $raw['ok'] ),
-					'brightness' => isset( $raw['brightness'] ) ? (int) $raw['brightness'] : 0,
-					'sharpness'  => isset( $raw['sharpness'] ) ? (int) $raw['sharpness'] : 0,
-					'issues'     => array_values( array_map( 'sanitize_key', $issues ) ),
+	$raw_qc = isset( $_POST['qc_video'] ) && ! is_array( $_POST['qc_video'] ) ? json_decode( wp_unslash( $_POST['qc_video'] ), true ) : null;
+	if ( is_array( $raw_qc ) ) {
+		$qc = array(
+			'ok'        => ! empty( $raw_qc['ok'] ),
+			'issues'    => isset( $raw_qc['issues'] ) ? array_values( array_map( 'sanitize_key', array_slice( (array) $raw_qc['issues'], 0, 8 ) ) ) : array(),
+			'duration'  => isset( $raw_qc['duration'] ) ? round( (float) $raw_qc['duration'], 2 ) : null,
+			'frames'    => array(),
+		);
+		if ( isset( $raw_qc['frames'] ) && is_array( $raw_qc['frames'] ) ) {
+			foreach ( array_slice( $raw_qc['frames'], 0, 20 ) as $rf ) {
+				if ( ! is_array( $rf ) ) {
+					continue;
+				}
+				$qc['frames'][] = array(
+					't'          => isset( $rf['t'] ) ? round( (float) $rf['t'], 2 ) : null,
+					'brightness' => isset( $rf['brightness'] ) ? (int) $rf['brightness'] : 0,
+					'sharpness'  => isset( $rf['sharpness'] ) ? (int) $rf['sharpness'] : 0,
+					'ok'         => ! empty( $rf['ok'] ),
 				);
 			}
 		}
@@ -862,6 +1060,28 @@ function dp_engine01_ajax_submit() {
 
 	$term       = get_term_by( 'slug', $in['city'], 'miasto' );
 	$city_label = ( $term && ! is_wp_error( $term ) ) ? $term->name : $in['city'];
+
+	$source = isset( $meta['source'] ) ? sanitize_key( $meta['source'] ) : 'browser';
+	if ( ! in_array( $source, array( 'browser', 'native', 'upload' ), true ) ) {
+		$source = 'browser';
+	}
+	$duration = isset( $meta['duration'] ) ? round( (float) $meta['duration'], 2 ) : null;
+	$width    = isset( $meta['width'] ) ? (int) $meta['width'] : 0;
+	$height   = isset( $meta['height'] ) ? (int) $meta['height'] : 0;
+
+	$media = array(
+		'type'       => 'video',
+		'source'     => $source,
+		'file'       => $video['file'],
+		'mime'       => $video['mime'],
+		'bytes'      => $video['bytes'],
+		'duration_s' => $duration,
+		'width'      => $width,
+		'height'     => $height,
+		'poster'     => $poster['file'],
+		'frames'     => array_values( $frames ),
+		'qc'         => $qc,
+	);
 
 	$title   = 'Dossier ' . date( 'Y-m-d H:i', strtotime( $now ) ) . ' — ' . $city_label . ' — ' . $triage['service_label'];
 	$lead_id = wp_insert_post(
@@ -889,11 +1109,10 @@ function dp_engine01_ajax_submit() {
 		'triage'          => $triage,
 		'procedure'       => $triage['procedure'],
 		'price'           => $triage['price'],
-		'photos'          => $photos,
-		'qc'              => $qc,
+		'media'           => $media,
 		'consents'        => array(
 			'contact'      => true,
-			'photos_share' => true,
+			'media_share'  => true,
 			'granted_at'   => $now,
 			'basis'        => 'DP-ENGINE-01 v' . DP_ENGINE01_VERSION . ' (trial R&D, docs/engine-spec.md)',
 		),
@@ -915,7 +1134,7 @@ function dp_engine01_ajax_submit() {
 	update_post_meta( $lead_id, 'dp_dossier_json', wp_slash( $json ) );
 	update_post_meta( $lead_id, 'dp_dossier_dir', $sub );
 	update_post_meta( $lead_id, 'dp_dossier_token', $token );
-	update_post_meta( $lead_id, 'dp_photos_json', wp_slash( wp_json_encode( $photos, JSON_UNESCAPED_UNICODE ) ) );
+	update_post_meta( $lead_id, 'dp_media_json', wp_slash( wp_json_encode( $media, JSON_UNESCAPED_UNICODE ) ) );
 	update_post_meta( $lead_id, 'dp_session', $session );
 	update_post_meta( $lead_id, 'dp_city', $city_label );
 	update_post_meta( $lead_id, 'dp_service', $triage['service_label'] );
@@ -925,7 +1144,7 @@ function dp_engine01_ajax_submit() {
 	update_post_meta( $lead_id, 'dp_contact_phone', $phone );
 	update_post_meta( $lead_id, 'dp_contact_email', $email );
 	update_post_meta( $lead_id, 'dp_consent_contact_at', $now );
-	update_post_meta( $lead_id, 'dp_consent_photos_at', $now );
+	update_post_meta( $lead_id, 'dp_consent_media_at', $now );
 	update_post_meta( $lead_id, 'dp_retention_until', $until );
 	update_post_meta( $lead_id, 'dp_ip_hash', wp_hash( dp_engine01_client_ip() ) );
 
@@ -934,7 +1153,7 @@ function dp_engine01_ajax_submit() {
 			'ref'             => 'DP-' . $lead_id . '-' . strtoupper( substr( preg_replace( '/[^a-zA-Z0-9]/', '', $session ), 0, 6 ) ),
 			'retention_until' => $until,
 			'clinic'          => array( 'title' => get_the_title( $clinic ), 'url' => get_permalink( $clinic ) ),
-			'message'         => 'Dossier zapisane prywatnie. Wybrany gabinet skontaktuje się telefonicznie w sprawie terminu. Zgody możesz wycofać — dossier zostanie usunięte.',
+			'message'         => 'Nagranie i dossier zapisane prywatnie. Wybrany gabinet skontaktuje się telefonicznie w sprawie terminu. Zgody możesz wycofać — dossier zostanie usunięte.',
 		)
 	);
 }
@@ -943,12 +1162,9 @@ function dp_engine01_ajax_submit() {
 
 
 
-
-
-
-
 /* -------------------------------------------------------------------------
- * 6. Bezpieczny podgląd dossier (token + noindex + audyt); panel gabinetu w E2
+ * 6. Podgląd dossier dla gabinetu: token + noindex + audyt + HTTP Range
+ *    what=json|video|poster|frame-N|report (+ legacy what=zeby)
  * ---------------------------------------------------------------------- */
 
 add_action( 'admin_post_nopriv_dp_engine01_dossier', 'dp_engine01_view_dossier' );
@@ -977,20 +1193,223 @@ function dp_engine01_view_dossier() {
 		echo get_post_meta( $lead, 'dp_dossier_json', true );
 		exit;
 	}
-	$photos = json_decode( (string) get_post_meta( $lead, 'dp_photos_json', true ), true );
-	if ( ! is_array( $photos ) || empty( $photos[ $what ]['file'] ) ) {
-		wp_die( 'Brak zdjęcia.', 'Brak zdjęcia', array( 'response' => 404 ) );
+	if ( $what === 'report' ) {
+		header( 'Content-Type: text/html; charset=utf-8' );
+		echo dp_engine01_report_html( $lead, $token );
+		exit;
 	}
+
 	$paths = dp_engine01_private_dir( (string) get_post_meta( $lead, 'dp_dossier_dir', true ) );
-	$file  = $paths['dir'] . '/' . basename( (string) $photos[ $what ]['file'] );
-	if ( ! is_file( $file ) ) {
-		wp_die( 'Brak pliku zdjęcia.', 'Brak pliku', array( 'response' => 404 ) );
+	$media = json_decode( (string) get_post_meta( $lead, 'dp_media_json', true ), true );
+	if ( is_array( $media ) ) {
+		if ( $what === 'video' && ! empty( $media['file'] ) ) {
+			$file = $paths['dir'] . '/' . basename( (string) $media['file'] );
+			if ( is_file( $file ) ) {
+				dp_engine01_stream_file( $file, isset( $media['mime'] ) ? (string) $media['mime'] : 'video/webm', basename( $file ) );
+			}
+		} elseif ( $what === 'poster' && ! empty( $media['poster'] ) ) {
+			$file = $paths['dir'] . '/' . basename( (string) $media['poster'] );
+			if ( is_file( $file ) ) {
+				dp_engine01_send_image( $file, 'poster-zeby.jpg' );
+			}
+		} elseif ( preg_match( '/^frame-(\d+)$/', $what, $fm ) ) {
+			$idx = (int) $fm[1];
+			if ( isset( $media['frames'][ $idx ]['file'] ) ) {
+				$file = $paths['dir'] . '/' . basename( (string) $media['frames'][ $idx ]['file'] );
+				if ( is_file( $file ) ) {
+					dp_engine01_send_image( $file, 'klatka-' . $idx . '.jpg' );
+				}
+			}
+		}
+		wp_die( 'Brak pliku.', 'Brak pliku', array( 'response' => 404 ) );
 	}
+
+	/* Legacy v0.1: zdjęcia w `dp_photos_json` (what=zeby|dziasla|gardlo) */
+	$photos = json_decode( (string) get_post_meta( $lead, 'dp_photos_json', true ), true );
+	if ( is_array( $photos ) && ! empty( $photos[ $what ]['file'] ) ) {
+		$file = $paths['dir'] . '/' . basename( (string) $photos[ $what ]['file'] );
+		if ( is_file( $file ) ) {
+			dp_engine01_send_image( $file, $what . '.jpg' );
+		}
+	}
+	wp_die( 'Brak zasobu.', 'Brak zasobu', array( 'response' => 404 ) );
+}
+
+function dp_engine01_send_image( $file, $name ) {
 	header( 'Content-Type: image/jpeg' );
-	header( 'Content-Disposition: inline; filename="' . $what . '.jpg"' );
+	header( 'Content-Disposition: inline; filename="' . preg_replace( '/[^a-z0-9\-\.]/i', '', (string) $name ) . '"' );
 	header( 'Content-Length: ' . (string) filesize( $file ) );
+	header( 'X-Content-Type-Options: nosniff' );
 	readfile( $file );
 	exit;
+}
+
+/* Stream pliku z obsługą HTTP Range (206) — warunek zatrzymywania klatki w <video> */
+function dp_engine01_stream_file( $file, $mime, $name ) {
+	$size = (int) @filesize( $file );
+	if ( $size <= 0 ) {
+		wp_die( 'Brak pliku.', 'Brak pliku', array( 'response' => 404 ) );
+	}
+	$start = 0;
+	$end   = $size - 1;
+	$range = isset( $_SERVER['HTTP_RANGE'] ) ? (string) $_SERVER['HTTP_RANGE'] : '';
+	if ( $range !== '' && preg_match( '/bytes=(\d*)-(\d*)/', $range, $m ) ) {
+		if ( $m[1] !== '' ) {
+			$start = (int) $m[1];
+		} elseif ( $m[2] !== '' ) {
+			$start = max( 0, $size - (int) $m[2] );
+		}
+		if ( $m[1] !== '' && $m[2] !== '' ) {
+			$end = (int) $m[2];
+		}
+		if ( $start > $end || $start >= $size ) {
+			status_header( 416 );
+			header( 'Content-Range: bytes */' . $size );
+			exit;
+		}
+		if ( $end >= $size ) {
+			$end = $size - 1;
+		}
+		status_header( 206 );
+		header( 'Content-Range: bytes ' . $start . '-' . $end . '/' . $size );
+	} else {
+		status_header( 200 );
+	}
+	header( 'Accept-Ranges: bytes' );
+	header( 'Content-Type: ' . $mime );
+	header( 'Content-Disposition: inline; filename="' . preg_replace( '/[^a-z0-9\-\.]/i', '', (string) $name ) . '"' );
+	header( 'Content-Length: ' . (string) ( $end - $start + 1 ) );
+	header( 'X-Content-Type-Options: nosniff' );
+	$fp = @fopen( $file, 'rb' );
+	if ( ! $fp ) {
+		exit;
+	}
+	fseek( $fp, $start );
+	$left = $end - $start + 1;
+	while ( $left > 0 && ! feof( $fp ) ) {
+		$chunk = (int) min( 65536, $left );
+		echo fread( $fp, $chunk );
+		$left -= $chunk;
+		flush();
+	}
+	fclose( $fp );
+	exit;
+}
+
+/* Raport HTML dla gabinetu (pod tokenem; do druku / jako podstawa maila w E2) */
+function dp_engine01_report_html( $lead, $token ) {
+	$dossier = json_decode( (string) get_post_meta( $lead, 'dp_dossier_json', true ), true );
+	$media   = json_decode( (string) get_post_meta( $lead, 'dp_media_json', true ), true );
+	$dossier = is_array( $dossier ) ? $dossier : array();
+	$in      = isset( $dossier['interview'] ) && is_array( $dossier['interview'] ) ? $dossier['interview'] : array();
+	$triage  = isset( $dossier['triage'] ) && is_array( $dossier['triage'] ) ? $dossier['triage'] : array();
+	$contact = isset( $dossier['contact'] ) && is_array( $dossier['contact'] ) ? $dossier['contact'] : array();
+	$clinic  = isset( $dossier['clinic'] ) && is_array( $dossier['clinic'] ) ? $dossier['clinic'] : array();
+	$symptoms  = dp_engine01_symptoms();
+	$durations = dp_engine01_durations();
+	$base      = add_query_arg(
+		array(
+			'action' => 'dp_engine01_dossier',
+			'lead'   => (int) $lead,
+			't'      => rawurlencode( $token ),
+		),
+		admin_url( 'admin-post.php' )
+	);
+	$u = function ( $what ) use ( $base ) {
+		return add_query_arg( 'what', $what, $base );
+	};
+
+	$html  = '<!DOCTYPE html><html lang="pl"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow">';
+	$html .= '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Dossier ' . esc_html( get_the_title( $lead ) ) . '</title>';
+	$html .= '<style>body{font-family:system-ui,Arial,sans-serif;color:#0f2a44;margin:0;padding:20px;line-height:1.45;max-width:900px}';
+	$html .= 'h1{font-size:20px}h2{font-size:16px;margin:20px 0 6px}table{border-collapse:collapse;width:100%;font-size:14px}td,th{border:1px solid #dbe3ea;padding:6px 8px;text-align:left;vertical-align:top}';
+	$html .= 'th{background:#f4f8fb;width:180px}.note{font-size:12px;color:#5a7184}video{max-width:100%;border-radius:8px;background:#000}';
+	$html .= '.frames{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}.frames figure{margin:0;font-size:12px}.frames img{width:100%;border-radius:6px;display:block}';
+	$html .= '@media print{body{padding:0}}</style></head><body>';
+	$html .= '<h1>Wstępne dossier — ' . esc_html( (string) ( $clinic['title'] ?? '' ) ) . '</h1>';
+	$html .= '<p class="note">Dokument roboczy (trial R&amp;D). ' . esc_html( (string) ( $dossier['disclaimer'] ?? dp_engine01_disclaimer() ) ) . '</p>';
+
+	$html .= '<h2>Pacjent i zgody</h2><table>';
+	$html .= '<tr><th>Imię i nazwisko</th><td>' . esc_html( (string) ( $contact['name'] ?? '' ) ) . '</td></tr>';
+	$html .= '<tr><th>Telefon</th><td>' . esc_html( (string) ( $contact['phone'] ?? '' ) ) . '</td></tr>';
+	$html .= '<tr><th>E-mail</th><td>' . esc_html( (string) ( $contact['email'] ?? '' ) ) . '</td></tr>';
+	$html .= '<tr><th>Miasto</th><td>' . esc_html( (string) ( $dossier['city_label'] ?? '' ) ) . '</td></tr>';
+	$html .= '<tr><th>Zgody</th><td>kontakt: ' . ( ! empty( $dossier['consents']['contact'] ) ? 'tak' : 'nie' ) . ' · nagranie/dossier: ' . ( ! empty( $dossier['consents']['media_share'] ) ? 'tak' : 'nie' ) . ' (' . esc_html( (string) ( $dossier['consents']['granted_at'] ?? '' ) ) . ')</td></tr>';
+	$html .= '<tr><th>Retencja do</th><td>' . esc_html( (string) ( $dossier['retention_until'] ?? '' ) ) . '</td></tr>';
+	$html .= '<tr><th>Data zgłoszenia</th><td>' . esc_html( (string) ( $dossier['created_at'] ?? '' ) ) . '</td></tr>';
+	$html .= '</table>';
+
+	$html .= '<h2>Wywiad</h2><table>';
+	$html .= '<tr><th>Objaw</th><td>' . esc_html( isset( $symptoms[ $in['symptom'] ?? '' ] ) ? $symptoms[ $in['symptom'] ] : (string) ( $in['symptom'] ?? '' ) ) . '</td></tr>';
+	$html .= '<tr><th>Od kiedy</th><td>' . esc_html( isset( $durations[ $in['duration'] ?? '' ] ) ? $durations[ $in['duration'] ] : (string) ( $in['duration'] ?? '' ) ) . '</td></tr>';
+	$html .= '<tr><th>Ból</th><td>' . (int) ( $in['pain'] ?? 0 ) . '/10' . ( ! empty( $in['night_pain'] ) ? ' (ból w nocy)' : '' ) . '</td></tr>';
+	$map_sw = array( 'brak' => 'brak', 'miejscowy' => 'miejscowy', 'twarzy_szyi' => 'twarzy/szyi' );
+	$map_fv = array( 'brak' => 'brak', 'podgoraczkowa' => 'stan podgorączkowy', 'goraczka' => 'gorączka ≥38°C' );
+	$map_tr = array( 'brak' => 'brak', 'uraz_zeba' => 'uraz zęba', 'zab_wybity' => 'ząb wybity', 'uraz_szczeki' => 'uraz szczęki/twarzy' );
+	$map_bl = array( 'brak' => 'brak', 'lekkie' => 'lekkie', 'nie_do_zatamowania' => 'nie do zatamowania' );
+	$map_ag = array( 'dorosly' => 'dorosły', 'dziecko' => 'dziecko' );
+	$html  .= '<tr><th>Obrzęk</th><td>' . esc_html( $map_sw[ $in['swelling'] ?? 'brak' ] ?? '' ) . '</td></tr>';
+	$html  .= '<tr><th>Gorączka</th><td>' . esc_html( $map_fv[ $in['fever'] ?? 'brak' ] ?? '' ) . '</td></tr>';
+	$html  .= '<tr><th>Uraz</th><td>' . esc_html( $map_tr[ $in['trauma'] ?? 'brak' ] ?? '' ) . '</td></tr>';
+	$html  .= '<tr><th>Krwawienie</th><td>' . esc_html( $map_bl[ $in['bleeding'] ?? 'brak' ] ?? '' ) . '</td></tr>';
+	$flags  = array();
+	if ( ! empty( $in['trismus'] ) ) {
+		$flags[] = 'szczękościsk';
+	}
+	if ( ! empty( $in['breathing'] ) ) {
+		$flags[] = 'trudność w połykaniu/oddychaniu';
+	}
+	if ( ! empty( $in['rapid_swelling'] ) ) {
+		$flags[] = 'szybko narastający obrzęk';
+	}
+	$html  .= '<tr><th>Objawy alarmowe</th><td>' . esc_html( $flags ? implode( ', ', $flags ) : 'nie zgłoszono' ) . '</td></tr>';
+	$html  .= '<tr><th>Pacjent</th><td>' . esc_html( $map_ag[ $in['age_group'] ?? 'dorosly' ] ?? '' ) . ( ! empty( $in['nfz'] ) ? ' · preferencja NFZ' : '' ) . '</td></tr>';
+	if ( ! empty( $in['description'] ) ) {
+		$html .= '<tr><th>Opis pacjenta</th><td>' . esc_html( (string) $in['description'] ) . '</td></tr>';
+	}
+	$html .= '</table>';
+
+	$html .= '<h2>Wstępna kwalifikacja (nie diagnoza — do weryfikacji przez lekarza)</h2><table>';
+	$html .= '<tr><th>Obszar</th><td>' . esc_html( (string) ( $triage['service_label'] ?? '' ) ) . ' · specjalista: ' . esc_html( (string) ( $triage['specialist'] ?? '' ) ) . '</td></tr>';
+	$html .= '<tr><th>Pilność</th><td>' . esc_html( (string) ( $triage['urgency'] ?? '' ) ) . '</td></tr>';
+	if ( ! empty( $triage['price'] ) ) {
+		$html .= '<tr><th>Widełki orientacyjne</th><td>' . (int) $triage['price']['min'] . '–' . (int) $triage['price']['max'] . ' zł (' . esc_html( (string) ( $triage['price']['tier'] ?? '' ) ) . ')</td></tr>';
+	}
+	if ( ! empty( $triage['procedure'] ) ) {
+		$html .= '<tr><th>Czas / materiały</th><td>' . esc_html( (string) ( $triage['procedure']['time'] ?? '' ) ) . ' · ' . esc_html( (string) ( $triage['procedure']['materials'] ?? '' ) ) . '</td></tr>';
+	}
+	if ( ! empty( $triage['summary'] ) ) {
+		$html .= '<tr><th>Podsumowanie</th><td>' . esc_html( (string) $triage['summary'] ) . '</td></tr>';
+	}
+	if ( ! empty( $triage['notes'] ) && is_array( $triage['notes'] ) ) {
+		$html .= '<tr><th>Uwagi</th><td>' . esc_html( implode( ' ', $triage['notes'] ) ) . '</td></tr>';
+	}
+	$html .= '</table>';
+
+	$html .= '<h2>Nagranie (możesz zatrzymać dowolną klatkę)</h2>';
+	if ( is_array( $media ) && ! empty( $media['file'] ) ) {
+		$html .= '<video controls preload="metadata" playsinline poster="' . esc_url( $u( 'poster' ) ) . '">';
+		$html .= '<source src="' . esc_url( $u( 'video' ) ) . '" type="' . esc_attr( (string) ( $media['mime'] ?? 'video/webm' ) ) . '">';
+		$html .= 'Przeglądarka nie obsługuje wideo.</video>';
+		$html .= '<p class="note">Czas: ' . esc_html( (string) ( $media['duration_s'] ?? '—' ) ) . ' s · ' . (int) ( $media['width'] ?? 0 ) . '×' . (int) ( $media['height'] ?? 0 ) . ' · źródło: ' . esc_html( (string) ( $media['source'] ?? '' ) ) . ' · plik: ' . esc_html( (string) $media['file'] ) . '</p>';
+		if ( ! empty( $media['frames'] ) && is_array( $media['frames'] ) ) {
+			$html .= '<h2>Klatki wybrane automatycznie (bez klasyfikacji treści — do weryfikacji)</h2><div class="frames">';
+			foreach ( $media['frames'] as $idx => $fr ) {
+				$html .= '<figure><img src="' . esc_url( $u( 'frame-' . (int) $idx ) ) . '" alt="Klatka ' . (int) $idx . '"><figcaption>klatka @ t=' . esc_html( (string) ( $fr['t'] ?? '?' ) ) . ' s</figcaption></figure>';
+			}
+			$html .= '</div>';
+		}
+		if ( ! empty( $media['qc'] ) && is_array( $media['qc'] ) ) {
+			$qc_ok  = ! empty( $media['qc']['ok'] );
+			$issues = isset( $media['qc']['issues'] ) ? (array) $media['qc']['issues'] : array();
+			$html  .= '<p class="note">QC techniczne nagrania: ' . ( $qc_ok ? 'OK' : 'ostrzeżenia — ' . esc_html( implode( ', ', $issues ) ) ) . '</p>';
+		}
+	} else {
+		$html .= '<p class="note">Brak nagrania (dossier w formacie v0.1 ze zdjęciami).</p>';
+	}
+
+	$html .= '<p class="note">Dostęp tokenowy — nie przekazuj linku osobom trzecim. Po dacie retencji pliki są automatycznie usuwane.</p>';
+	return $html . '</body></html>';
 }
 
 add_filter( 'wp_robots', 'dp_engine01_noindex_personal' );
@@ -1003,8 +1422,9 @@ function dp_engine01_noindex_personal( $robots ) {
 }
 
 /* -------------------------------------------------------------------------
- * 7. Frontend: shortcode [dentpilot_analiza_ai] — aparat+QC (Edge), wywiad,
- *    wynik, 3 gabinety, zgody, wysyłka dossier (Vanilla JS, bez zależności)
+ * 7. Frontend: shortcode [dentpilot_analiza_ai] — CTA + pełnoekranowy overlay
+ *    (mobile-first): nagranie wideo z głosem, wywiad na chipach, miasto
+ *    z geolokalizacji/wyszukiwarki, wynik, zgody, wysyłka dossier (Vanilla JS)
  * ---------------------------------------------------------------------- */
 
 add_shortcode( 'dentpilot_analiza_ai', 'dp_engine01_render' );
@@ -1013,579 +1433,1169 @@ function dp_engine01_render() {
 	$ajax      = admin_url( 'admin-ajax.php' );
 	$symptoms  = dp_engine01_symptoms();
 	$durations = dp_engine01_durations();
-	$terms     = get_terms(
-		array(
-			'taxonomy'   => 'miasto',
-			'hide_empty' => true,
-			'number'     => 400,
-			'orderby'    => 'name',
-			'order'      => 'ASC',
-		)
+	$chip_sym  = array(
+		'bol_zeba'        => 'Ból zęba',
+		'kanalowe_ropien' => 'Kanałowe / ropień',
+		'zab_madrosc'     => 'Ząb mądrości',
+		'dziasla'         => 'Dziąsła / krwawienie',
+		'kamien'          => 'Kamień / higienizacja',
+		'brak_zeba'       => 'Brak zęba / implant',
+		'proteza'         => 'Proteza / korona',
+		'zgryz'           => 'Zgryz / aparat',
+		'estetyka'        => 'Estetyka',
+		'rtg'             => 'RTG / CBCT',
+		'inny'            => 'Inne',
 	);
-	$cities    = ( is_array( $terms ) && ! is_wp_error( $terms ) ) ? $terms : array();
+	$chip_dur  = array(
+		'dzis'            => 'Od dziś',
+		'1-3dni'          => '1–3 dni',
+		'4-7dni'          => '4–7 dni',
+		'1-4tyg'          => '1–4 tyg.',
+		'powzej_miesiaca' => '> miesiąc',
+	);
 	ob_start();
 	?>
-<div class="dp-eng" id="dp-eng" data-ajax="<?php echo esc_url( $ajax ); ?>" data-nonce="<?php echo esc_attr( $nonce ); ?>">
+<div class="dp-eng-launch">
+	<button type="button" class="dp-eng-cta" id="dp-eng-open">Rozpocznij wstępną analizę</button>
+	<p class="dp-eng-launch-note">Wstępna kwalifikacja stomatologiczna — <strong>nie diagnoza, nie porada medyczna</strong>. Najlepiej działa na telefonie (krótkie nagranie kamerą).</p>
+</div>
 
-	<div class="dp-eng-card dp-eng-step" data-step="0">
-		<h2>Wstępna kwalifikacja stomatologiczna</h2>
-		<p class="dp-eng-lead">Krótki wywiad i zdjęcia z kamery smartfona pomagają wskazać specjalistę i gabinet. <strong>To nie diagnoza ani porada medyczna</strong> — lekarz samodzielnie ocenia zdjęcia i stan pacjenta.</p>
-		<ul class="dp-eng-list">
-			<li>Zdjęcia są oceniane <strong>lokalnie w przeglądarce</strong> (QC jakości) i <strong>nie są wysyłane na serwer</strong> do momentu Twojej zgody.</li>
-			<li>Bez konta, sesja anonimowa. Dossier trafia do wybranego gabinetu dopiero po zgodach.</li>
-			<li>W nagłych przypadkach (obrzęk z gorączką, trudność w oddychaniu, uraz, niepohamowane krwawienie) dzwoń <strong>112/999</strong> lub zgłoś się na SOR.</li>
-		</ul>
-		<p><button type="button" class="dp-eng-btn" data-go="1">Rozpocznij wstępną analizę</button></p>
+<div class="dp-eng" id="dp-eng" hidden data-ajax="<?php echo esc_url( $ajax ); ?>" data-nonce="<?php echo esc_attr( $nonce ); ?>">
+	<div class="dp-eng-bar">
+		<strong>Wstępna kwalifikacja stomatologiczna</strong>
+		<button type="button" class="dp-eng-x" id="dp-eng-close" aria-label="Zamknij badanie">✕</button>
 	</div>
+	<div class="dp-eng-body">
 
-	<div class="dp-eng-card dp-eng-step" data-step="1" hidden>
-		<h3>Krok 1: Zdjęcia (aparat lub plik, przetwarzanie lokalne)</h3>
-		<p class="dp-eng-note">Slot obowiązkowy: ząb/zęby. Dziąsła i gardło opcjonalnie. Zdjęcia pozostają w pamięci karty przeglądarki.</p>
-		<div class="dp-eng-slots">
-			<div class="dp-eng-slot" data-slot="zeby">
-				<div class="dp-eng-slot-head"><strong>1. Ząb / zęby <span class="dp-eng-req">*</span></strong></div>
-				<div class="dp-eng-slot-actions">
-					<button type="button" class="dp-eng-btn2" data-cam="zeby">Aparat</button>
-					<label class="dp-eng-btn2 dp-eng-file">Wybierz plik<input type="file" accept="image/*" capture="environment" data-file="zeby" hidden></label>
-				</div>
-				<div class="dp-eng-preview" data-preview="zeby"><span>Brak zdjęcia</span></div>
-				<div class="dp-eng-qc" data-qc="zeby"></div>
-			</div>
-			<div class="dp-eng-slot" data-slot="dziasla">
-				<div class="dp-eng-slot-head"><strong>2. Dziąsła (opcjonalnie)</strong></div>
-				<div class="dp-eng-slot-actions">
-					<button type="button" class="dp-eng-btn2" data-cam="dziasla">Aparat</button>
-					<label class="dp-eng-btn2 dp-eng-file">Wybierz plik<input type="file" accept="image/*" capture="environment" data-file="dziasla" hidden></label>
-				</div>
-				<div class="dp-eng-preview" data-preview="dziasla"><span>Brak zdjęcia</span></div>
-				<div class="dp-eng-qc" data-qc="dziasla"></div>
-			</div>
-			<div class="dp-eng-slot" data-slot="gardlo">
-				<div class="dp-eng-slot-head"><strong>3. Gardło (opcjonalnie)</strong></div>
-				<div class="dp-eng-slot-actions">
-					<button type="button" class="dp-eng-btn2" data-cam="gardlo">Aparat</button>
-					<label class="dp-eng-btn2 dp-eng-file">Wybierz plik<input type="file" accept="image/*" capture="environment" data-file="gardlo" hidden></label>
-				</div>
-				<div class="dp-eng-preview" data-preview="gardlo"><span>Brak zdjęcia</span></div>
-				<div class="dp-eng-qc" data-qc="gardlo"></div>
-			</div>
+		<div class="dp-eng-card dp-eng-step" data-step="0">
+			<h2>Zanim zaczniemy</h2>
+			<ul class="dp-eng-list">
+				<li><strong>To nie diagnoza ani porada medyczna</strong> — lekarz samodzielnie ocenia nagranie i stan pacjenta.</li>
+				<li>Nagrywasz <strong>8–10 sekund</strong> telefonem. Nagranie zostaje w pamięci przeglądarki i <strong>nie jest wysyłane na serwer</strong> do momentu Twoich zgód.</li>
+				<li>Bez konta, sesja anonimowa.</li>
+				<li>W nagłych przypadkach (obrzęk z gorączką, trudność w oddychaniu, uraz, niepohamowane krwawienie) dzwoń <strong>112/999</strong> lub zgłoś się na SOR.</li>
+			</ul>
+			<button type="button" class="dp-eng-btn" data-go="1">Dalej: nagranie</button>
 		</div>
-		<div class="dp-eng-cam" id="dp-eng-cam" hidden>
-			<video id="dp-eng-video" playsinline autoplay muted></video>
-			<div class="dp-eng-slot-actions">
-				<button type="button" class="dp-eng-btn2" id="dp-eng-shot">Zrób zdjęcie</button>
-				<button type="button" class="dp-eng-btn2" id="dp-eng-cam-close">Zamknij kamerę</button>
-			</div>
-			<p class="dp-eng-note" id="dp-eng-cam-msg"></p>
-		</div>
-		<label class="dp-eng-check"><input type="checkbox" id="dp-eng-qc-accept"> Akceptuję ostrzeżenia QC (zdjęcie może być nieczytelne dla lekarza)</label>
-		<div class="dp-eng-nav">
-			<button type="button" class="dp-eng-btn2" data-go="0">Wstecz</button>
-			<button type="button" class="dp-eng-btn" id="dp-eng-photo-next">Dalej: wywiad</button>
-		</div>
-	</div>
 
-	<div class="dp-eng-card dp-eng-step" data-step="2" hidden>
-		<h3>Krok 2: Wywiad</h3>
-		<form id="dp-eng-interview" class="dp-eng-form" onsubmit="return false;">
-			<div class="dp-eng-grid">
-				<label>Główny objaw *
-					<select name="symptom">
-						<?php foreach ( $symptoms as $k => $lbl ) : ?>
-							<option value="<?php echo esc_attr( $k ); ?>"><?php echo esc_html( $lbl ); ?></option>
-						<?php endforeach; ?>
-					</select>
-				</label>
-				<label>Od kiedy
-					<select name="duration">
-						<?php foreach ( $durations as $k => $lbl ) : ?>
-							<option value="<?php echo esc_attr( $k ); ?>"><?php echo esc_html( $lbl ); ?></option>
-						<?php endforeach; ?>
-					</select>
-				</label>
-				<label>Ból (0–10): <output id="dp-eng-pain-val">0</output>
+		<div class="dp-eng-card dp-eng-step" data-step="1" hidden>
+			<h3>Nagranie (8–10 s)</h3>
+			<p class="dp-eng-note">Jedno krótkie nagranie wystarczy — lekarz zatrzyma dowolną klatkę i oceni zęby, dziąsła i gardło.</p>
+			<p class="dp-eng-tips" id="dp-eng-tips">Wskazówki: 15–20 cm od ust · otwórz szerzej usta · powoli przesuwaj telefon w lewo i w prawo · unikaj ciemności.</p>
+
+			<div class="dp-eng-desktop" id="dp-eng-desktop" hidden>
+				<p><strong>Dokończ na telefonie</strong> — zeskanuj kod QR:</p>
+				<div class="dp-eng-qr" id="dp-eng-qr"></div>
+				<p class="dp-eng-note">Link dla telefonu: <span id="dp-eng-qr-url"></span></p>
+				<button type="button" class="dp-eng-btn2" id="dp-eng-copy">Kopiuj link</button>
+				<p class="dp-eng-note">Możesz też wgrać plik wideo z dysku:</p>
+				<label class="dp-eng-btn2 dp-eng-file">Wgraj plik wideo<input type="file" accept="video/*" data-video-file="upload" hidden></label>
+			</div>
+
+			<div class="dp-eng-rec-actions" id="dp-eng-rec-actions">
+				<button type="button" class="dp-eng-btn" id="dp-eng-rec-start">Nagraj film (kamera w przeglądarce)</button>
+				<label class="dp-eng-btn2 dp-eng-file">Użyj aparatu telefonu<input type="file" accept="video/*" capture="environment" data-video-file="native" hidden></label>
+				<div class="dp-eng-rec-tools">
+					<button type="button" class="dp-eng-btn2" id="dp-eng-cam-flip">Kamera: przednia</button>
+					<button type="button" class="dp-eng-btn2" id="dp-eng-torch" disabled>Lampa</button>
+				</div>
+			</div>
+
+			<div class="dp-eng-rec-stage" id="dp-eng-rec-stage" hidden>
+				<div class="dp-eng-video-wrap">
+					<video id="dp-eng-live" playsinline autoplay muted></video>
+				</div>
+				<div class="dp-eng-cue" id="dp-eng-cue" aria-live="polite"></div>
+				<button type="button" class="dp-eng-btn2" id="dp-eng-rec-stop">Zatrzymaj nagrywanie</button>
+			</div>
+
+			<div id="dp-eng-preview-zone" hidden>
+				<video id="dp-eng-preview" controls playsinline></video>
+				<div class="dp-eng-qc" id="dp-eng-qc"></div>
+				<button type="button" class="dp-eng-btn2" id="dp-eng-retake">Nagraj ponownie</button>
+			</div>
+
+			<p class="dp-eng-note" id="dp-eng-rec-msg"></p>
+			<label class="dp-eng-check"><input type="checkbox" id="dp-eng-qc-accept"> Akceptuję ostrzeżenia QC (nagranie może być nieczytelne dla lekarza)</label>
+			<div class="dp-eng-nav">
+				<button type="button" class="dp-eng-btn2" data-go="0">Wstecz</button>
+				<button type="button" class="dp-eng-btn" id="dp-eng-media-next">Dalej: wywiad</button>
+			</div>
+		</div>
+
+		<div class="dp-eng-card dp-eng-step" data-step="2" hidden>
+			<h3>Wywiad</h3>
+			<form id="dp-eng-interview" class="dp-eng-form" onsubmit="return false;">
+				<p class="dp-eng-label">Główny objaw *</p>
+				<div class="dp-eng-chips" role="radiogroup" aria-label="Główny objaw">
+					<?php foreach ( $chip_sym as $k => $lbl ) : ?>
+						<label class="dp-chip"><input type="radio" name="symptom" value="<?php echo esc_attr( $k ); ?>"<?php echo ( $k === 'bol_zeba' ) ? ' checked' : ''; ?>><span><?php echo esc_html( $lbl ); ?></span></label>
+					<?php endforeach; ?>
+				</div>
+
+				<p class="dp-eng-label">Od kiedy *</p>
+				<div class="dp-eng-chips" role="radiogroup" aria-label="Od kiedy">
+					<?php foreach ( $chip_dur as $k => $lbl ) : ?>
+						<label class="dp-chip"><input type="radio" name="duration" value="<?php echo esc_attr( $k ); ?>"<?php echo ( $k === 'dzis' ) ? ' checked' : ''; ?>><span><?php echo esc_html( $lbl ); ?></span></label>
+					<?php endforeach; ?>
+				</div>
+
+				<label class="dp-eng-field">Ból (0–10): <output id="dp-eng-pain-val">0</output>
 					<input type="range" name="pain" min="0" max="10" step="1" value="0" id="dp-eng-pain">
 				</label>
-				<label>Miasto *
-					<?php if ( ! empty( $cities ) ) : ?>
-						<select name="city" required>
-							<option value="">— wybierz —</option>
-							<?php foreach ( $cities as $t ) : ?>
-								<option value="<?php echo esc_attr( $t->slug ); ?>"><?php echo esc_html( $t->name ); ?></option>
-							<?php endforeach; ?>
+
+				<div class="dp-eng-city">
+					<p class="dp-eng-label">Miasto *</p>
+					<p class="dp-eng-city-cur" id="dp-eng-city-current">Wpisz miasto poniżej</p>
+					<input type="text" id="dp-eng-city-q" class="dp-eng-city-input" placeholder="Wpisz miasto (min. 2 znaki)" autocomplete="off">
+					<div class="dp-eng-city-list" id="dp-eng-city-list" hidden></div>
+					<input type="hidden" name="city" id="dp-eng-city" value="">
+				</div>
+
+				<div class="dp-eng-grid">
+					<label>Obrzęk
+						<select name="swelling">
+							<option value="brak">Brak</option>
+							<option value="miejscowy">Miejscowy (dziąsło/policzek)</option>
+							<option value="twarzy_szyi">Twarzy / szyi</option>
 						</select>
-					<?php else : ?>
-						<input type="text" name="city" placeholder="np. warszawa">
-					<?php endif; ?>
+					</label>
+					<label>Gorączka
+						<select name="fever">
+							<option value="brak">Brak</option>
+							<option value="podgoraczkowa">Stan podgorączkowy</option>
+							<option value="goraczka">Gorączka ≥38°C</option>
+						</select>
+					</label>
+					<label>Uraz
+						<select name="trauma">
+							<option value="brak">Brak</option>
+							<option value="uraz_zeba">Uraz zęba</option>
+							<option value="zab_wybity">Ząb wybity</option>
+							<option value="uraz_szczeki">Uraz szczęki/twarzy</option>
+						</select>
+					</label>
+					<label>Krwawienie
+						<select name="bleeding">
+							<option value="brak">Brak</option>
+							<option value="lekkie">Lekkie (drobne)</option>
+							<option value="nie_do_zatamowania">Nie do zatamowania</option>
+						</select>
+					</label>
+					<label>Pacjent
+						<select name="age_group">
+							<option value="dorosly">Dorosły</option>
+							<option value="dziecko">Dziecko / nastolatek</option>
+						</select>
+					</label>
+				</div>
+
+				<div class="dp-eng-checks">
+					<label class="dp-eng-check"><input type="checkbox" name="night_pain" value="1"> Ból w nocy</label>
+					<label class="dp-eng-check"><input type="checkbox" name="trismus" value="1"> Szczękościsk (trudność w otwarciu ust)</label>
+					<label class="dp-eng-check"><input type="checkbox" name="breathing" value="1"> Trudność w połykaniu/oddychaniu</label>
+					<label class="dp-eng-check"><input type="checkbox" name="rapid_swelling" value="1"> Szybko narastający obrzęk</label>
+					<label class="dp-eng-check"><input type="checkbox" name="nfz" value="1"> Preferuję gabinet z NFZ</label>
+				</div>
+				<label class="dp-eng-full">Opis (opcjonalnie, maks. 500 znaków)
+					<textarea name="description" maxlength="500" rows="3" placeholder="np. boli ząb po prawej stronie przy gryzieniu, od 3 dni"></textarea>
 				</label>
-				<label>Obrzęk
-					<select name="swelling">
-						<option value="brak">Brak</option>
-						<option value="miejscowy">Miejscowy (dziąsło/policzek)</option>
-						<option value="twarzy_szyi">Twarzy / szyi</option>
-					</select>
-				</label>
-				<label>Gorączka
-					<select name="fever">
-						<option value="brak">Brak</option>
-						<option value="podgoraczkowa">Stan podgorączkowy</option>
-						<option value="goraczka">Gorączka ≥38°C</option>
-					</select>
-				</label>
-				<label>Uraz
-					<select name="trauma">
-						<option value="brak">Brak</option>
-						<option value="uraz_zeba">Uraz zęba</option>
-						<option value="zab_wybity">Ząb wybity</option>
-						<option value="uraz_szczeki">Uraz szczęki/twarzy</option>
-					</select>
-				</label>
-				<label>Krwawienie
-					<select name="bleeding">
-						<option value="brak">Brak</option>
-						<option value="lekkie">Lekkie (drobne)</option>
-						<option value="nie_do_zatamowania">Nie do zatamowania</option>
-					</select>
-				</label>
-				<label>Pacjent
-					<select name="age_group">
-						<option value="dorosly">Dorosły</option>
-						<option value="dziecko">Dziecko / nastolatek</option>
-					</select>
-				</label>
+			</form>
+			<div class="dp-eng-nav">
+				<button type="button" class="dp-eng-btn2" data-go="1">Wstecz</button>
+				<button type="button" class="dp-eng-btn" id="dp-eng-triage">Pokaż wstępną kwalifikację</button>
 			</div>
-			<div class="dp-eng-checks">
-				<label class="dp-eng-check"><input type="checkbox" name="night_pain" value="1"> Ból w nocy</label>
-				<label class="dp-eng-check"><input type="checkbox" name="trismus" value="1"> Szczękościsk (trudność w otwarciu ust)</label>
-				<label class="dp-eng-check"><input type="checkbox" name="breathing" value="1"> Trudność w połykaniu/oddychaniu</label>
-				<label class="dp-eng-check"><input type="checkbox" name="rapid_swelling" value="1"> Szybko narastający obrzęk</label>
-				<label class="dp-eng-check"><input type="checkbox" name="nfz" value="1"> Preferuję gabinet z NFZ</label>
-				<label class="dp-eng-check"><input type="checkbox" name="use_geo" value="1"> Uwzględnij odległość (zgoda na geolokalizację)</label>
+		</div>
+
+		<div class="dp-eng-card dp-eng-step" data-step="3" hidden>
+			<h3>Wstępna kwalifikacja i gabinety</h3>
+			<div id="dp-eng-result"></div>
+			<div class="dp-eng-nav">
+				<button type="button" class="dp-eng-btn2" data-go="2">Wstecz</button>
+				<button type="button" class="dp-eng-btn" id="dp-eng-to-consent">Wybierz gabinet i przekaż dossier</button>
 			</div>
-			<label class="dp-eng-full">Opis (opcjonalnie, maks. 500 znaków)
-				<textarea name="description" maxlength="500" rows="3" placeholder="np. boli ząb po prawej stronie przy gryzieniu, od 3 dni"></textarea>
-			</label>
-		</form>
-		<div class="dp-eng-nav">
-			<button type="button" class="dp-eng-btn2" data-go="1">Wstecz</button>
-			<button type="button" class="dp-eng-btn" id="dp-eng-triage">Pokaż wstępną kwalifikację</button>
 		</div>
-	</div>
 
-	<div class="dp-eng-card dp-eng-step" data-step="3" hidden>
-		<h3>Krok 3: Wstępna kwalifikacja i gabinety</h3>
-		<div id="dp-eng-result"></div>
-		<div class="dp-eng-nav">
-			<button type="button" class="dp-eng-btn2" data-go="2">Wstecz</button>
-			<button type="button" class="dp-eng-btn" id="dp-eng-to-consent">Wybierz gabinet i przekaż dossier</button>
-		</div>
-	</div>
-
-	<div class="dp-eng-card dp-eng-step" data-step="4" hidden>
-		<h3>Krok 4: Zgody i przekazanie dossier</h3>
-		<p class="dp-eng-note">Dossier (zdjęcia + wywiad + wstępna kwalifikacja) trafi wyłącznie do wybranego gabinetu. Retencja: 30 dni, potem automatyczne usunięcie. Zdjęcia są wysyłane dopiero po kliknięciu „Wyślij dossier”.</p>
-		<form id="dp-eng-consent" class="dp-eng-form" onsubmit="return false;">
-			<label class="dp-eng-full">Gabinet
-				<select name="clinic" id="dp-eng-clinic" required></select>
-			</label>
-			<div class="dp-eng-grid">
-				<label>Imię i nazwisko (opcjonalnie)<input type="text" name="c_name" maxlength="80" autocomplete="name"></label>
-				<label>Telefon *<input type="tel" name="c_phone" required placeholder="np. 600 100 200" autocomplete="tel"></label>
-				<label>E-mail (opcjonalnie)<input type="email" name="c_email" maxlength="120" autocomplete="email"></label>
+		<div class="dp-eng-card dp-eng-step" data-step="4" hidden>
+			<h3>Zgody i przekazanie dossier</h3>
+			<p class="dp-eng-note">Nagranie, klatki i wywiad trafią wyłącznie do wybranego gabinetu. Retencja: 30 dni, potem automatyczne usunięcie. Nagranie jest wysyłane dopiero po kliknięciu „Wyślij dossier”.</p>
+			<form id="dp-eng-consent" class="dp-eng-form" onsubmit="return false;">
+				<label class="dp-eng-full">Gabinet
+					<select name="clinic" id="dp-eng-clinic" required></select>
+				</label>
+				<div class="dp-eng-grid">
+					<label>Imię i nazwisko (opcjonalnie)<input type="text" name="c_name" maxlength="80" autocomplete="name"></label>
+					<label>Telefon *<input type="tel" name="c_phone" required placeholder="np. 600 100 200" autocomplete="tel" inputmode="tel"></label>
+					<label>E-mail (opcjonalnie)<input type="email" name="c_email" maxlength="120" autocomplete="email"></label>
+				</div>
+				<div class="dp-eng-hp" aria-hidden="true"><label>Strona www <input type="text" name="dp_hp" tabindex="-1" autocomplete="off"></label></div>
+				<label class="dp-eng-check"><input type="checkbox" name="consent_contact" value="1" required> <span><strong>Zgoda 1 (kontakt):</strong> zgadzam się na kontakt telefoniczny lub e-mail w sprawie tego zgłoszenia.</span></label>
+				<label class="dp-eng-check"><input type="checkbox" name="consent_photos" value="1" required> <span><strong>Zgoda 2 (nagranie i dossier):</strong> zgadzam się na przesłanie nagrania, klatek i opisu wyłącznie do wybranego gabinetu (dane zdrowotne — art. 9 RODO).</span></label>
+				<p class="dp-eng-note">Zgody możesz wycofać i zażądać usunięcia dossier — skontaktuj się z DentPilot.pl.</p>
+			</form>
+			<div class="dp-eng-nav">
+				<button type="button" class="dp-eng-btn2" data-go="3">Wstecz</button>
+				<button type="button" class="dp-eng-btn" id="dp-eng-submit">Wyślij dossier do gabinetu</button>
 			</div>
-			<div class="dp-eng-hp" aria-hidden="true"><label>Strona www <input type="text" name="dp_hp" tabindex="-1" autocomplete="off"></label></div>
-			<label class="dp-eng-check"><input type="checkbox" name="consent_contact" value="1" required> <span><strong>Zgoda 1 (kontakt):</strong> zgadzam się na kontakt telefoniczny lub e-mail w sprawie tego zgłoszenia.</span></label>
-			<label class="dp-eng-check"><input type="checkbox" name="consent_photos" value="1" required> <span><strong>Zgoda 2 (zdjęcia i dossier):</strong> zgadzam się na przesłanie zdjęć i opisu wyłącznie do wybranego gabinetu (dane zdrowotne — art. 9 RODO).</span></label>
-			<p class="dp-eng-note">Zgody możesz wycofać i zażądać usunięcia dossier — skontaktuj się z DentPilot.pl.</p>
-		</form>
-		<div class="dp-eng-nav">
-			<button type="button" class="dp-eng-btn2" data-go="3">Wstecz</button>
-			<button type="button" class="dp-eng-btn" id="dp-eng-submit">Wyślij dossier do gabinetu</button>
+			<div id="dp-eng-final"></div>
 		</div>
-		<div id="dp-eng-final"></div>
-	</div>
 
-	<style>
-	.dp-eng{max-width:920px;margin:0 auto;font-family:inherit;color:#0f2a44}
-	.dp-eng-card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:20px;margin-bottom:16px;box-shadow:0 3px 10px rgba(15,42,68,.04)}
-	.dp-eng h2{margin:0 0 10px;font-size:24px}
-	.dp-eng h3{margin:0 0 10px;font-size:20px}
-	.dp-eng h4{margin:16px 0 6px;font-size:15px}
-	.dp-eng-lead{margin:0 0 10px;font-size:15px;line-height:1.5}
-	.dp-eng-list{margin:0 0 14px 18px;font-size:14px;line-height:1.6}
-	.dp-eng-note{font-size:13px;color:#5a7184;margin:6px 0}
-	.dp-eng-req{color:#dc2626}
-	.dp-eng-slots{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:10px 0}
-	.dp-eng-slot{border:1px solid #e2e8f0;border-radius:10px;padding:10px;background:#fafcfe}
-	.dp-eng-slot-actions{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
-	.dp-eng-preview{background:#eef2f7;border-radius:8px;min-height:110px;display:flex;align-items:center;justify-content:center;font-size:12px;color:#64748b;overflow:hidden}
-	.dp-eng-preview img{max-width:100%;height:auto;display:block}
-	.dp-eng-qc{font-size:12px;margin-top:6px;color:#64748b}
-	.dp-eng-qc.ok{color:#166534}
-	.dp-eng-qc.warn{color:#92400e}
-	.dp-eng-cam{margin:10px 0;padding:10px;border:1px solid #cbd8e3;border-radius:10px;background:#f8fafc}
-	.dp-eng-cam video{width:100%;max-width:420px;border-radius:8px;background:#000}
-	.dp-eng-btn{background:#0284c7;color:#fff;border:0;border-radius:8px;padding:11px 20px;font-weight:700;font-size:15px;cursor:pointer}
-	.dp-eng-btn:hover{background:#0369a1}
-	.dp-eng-btn[disabled]{opacity:.5;cursor:not-allowed}
-	.dp-eng-btn2{background:#eef4fa;color:#0f2a44;border:1px solid #cbd8e3;border-radius:8px;padding:9px 14px;font-weight:600;font-size:14px;cursor:pointer}
-	.dp-eng-btn2:hover{background:#e2ecf5}
-	.dp-eng-file{display:inline-block}
-	.dp-eng-nav{display:flex;justify-content:space-between;gap:10px;margin-top:14px}
-	.dp-eng-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:10px}
-	.dp-eng-form label{display:block;font-weight:600;font-size:13px;color:#334155;margin-bottom:6px}
-	.dp-eng-form input[type=text],.dp-eng-form input[type=tel],.dp-eng-form input[type=email],.dp-eng-form select,.dp-eng-form textarea{width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #cbd8e3;border-radius:8px;font-size:14px;background:#fafcfe;font-weight:400}
-	.dp-eng-form input[type=range]{width:100%}
-	.dp-eng-full{display:block;margin-bottom:10px}
-	.dp-eng-checks{display:flex;flex-wrap:wrap;gap:8px 18px;margin:8px 0}
-	.dp-eng-check{display:flex!important;align-items:flex-start;gap:7px;font-weight:500!important;font-size:13px!important;line-height:1.45}
-	.dp-eng-hp{position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden}
-	.dp-eng-alert{background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:14px;color:#991b1b;font-size:14px}
-	.dp-eng-alert ul{margin:8px 0 0 18px}
-	.dp-eng-ok{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:14px;color:#166534;font-size:14px}
-	.dp-eng-err{color:#b91c1c;font-weight:600;font-size:14px}
-	.dp-eng-summary{background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px;font-size:14px}
-	.dp-eng-summary p{margin:4px 0}
-	.dp-eng-cabs{display:grid;gap:10px}
-	.dp-eng-cab{border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;font-size:13px;background:#fff}
-	.dp-eng-cab p{margin:3px 0;color:#475569}
-	.dp-eng-cab-name{font-weight:700;font-size:15px;color:#0284c7;text-decoration:none}
-	@media(max-width:700px){.dp-eng-slots,.dp-eng-grid{grid-template-columns:1fr}}
-	</style>
+		<style>
+		html.dp-eng-lock, html.dp-eng-lock body{overflow:hidden!important}
+		.dp-eng-launch{text-align:center;margin:10px 0}
+		.dp-eng-cta{background:#0284c7;color:#fff;border:0;border-radius:12px;padding:16px 28px;font-weight:800;font-size:18px;cursor:pointer;min-height:52px}
+		.dp-eng-cta:hover{background:#0369a1}
+		.dp-eng-launch-note{font-size:13px;color:#5a7184;margin:8px 0 0}
+		.dp-eng{position:fixed;inset:0;z-index:99999;background:#f4f8fb;overflow-y:auto;-webkit-overflow-scrolling:touch;color:#0f2a44;font-family:inherit;padding-bottom:env(safe-area-inset-bottom)}
+		.dp-eng[hidden]{display:none!important}
+		.dp-eng-bar{position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:10px;background:#0f2a44;color:#fff;padding:10px 14px;padding-top:calc(10px + env(safe-area-inset-top))}
+		.dp-eng-bar strong{font-size:14px;line-height:1.25}
+		.dp-eng-x{background:rgba(255,255,255,.15);color:#fff;border:0;border-radius:8px;width:44px;height:44px;font-size:18px;cursor:pointer}
+		.dp-eng-body{max-width:720px;margin:0 auto;padding:12px 12px 40px}
+		.dp-eng-card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:16px;margin-bottom:12px;box-shadow:0 3px 10px rgba(15,42,68,.04)}
+		.dp-eng h2{margin:0 0 10px;font-size:20px}
+		.dp-eng h3{margin:0 0 10px;font-size:18px}
+		.dp-eng h4{margin:16px 0 6px;font-size:15px}
+		.dp-eng-list{margin:0 0 14px 18px;padding:0;font-size:14px;line-height:1.6}
+		.dp-eng-note{font-size:13px;color:#5a7184;margin:6px 0}
+		.dp-eng-tips{font-size:13px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:8px 10px;margin:8px 0}
+		.dp-eng-desktop{background:#f8fafc;border:1px dashed #94a3b8;border-radius:10px;padding:12px;margin:10px 0;text-align:center}
+		.dp-eng-qr canvas{width:190px;height:190px;max-width:60vw;background:#fff;border-radius:8px}
+		.dp-eng-rec-actions{display:flex;flex-direction:column;gap:8px;align-items:stretch}
+		.dp-eng-rec-tools{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+		.dp-eng-rec-stage{background:#0b1220;border-radius:10px;padding:8px}
+		.dp-eng-rec-stage.dp-eng-light{background:#ffffff}
+		.dp-eng-video-wrap{background:#000;border-radius:8px;overflow:hidden;display:flex;justify-content:center}
+		.dp-eng-video-wrap video{width:100%;max-height:52vh;object-fit:cover}
+		.dp-eng-video-wrap video.dp-eng-mirror{transform:scaleX(-1)}
+		.dp-eng-cue{min-height:42px;color:#fff;font-size:14px;font-weight:600;text-align:center;padding:8px 4px;line-height:1.35}
+		.dp-eng-rec-stage.dp-eng-light .dp-eng-cue{color:#0f2a44}
+		#dp-eng-preview{width:100%;max-height:52vh;border-radius:8px;background:#000}
+		.dp-eng-qc{font-size:13px;margin:8px 0;color:#64748b}
+		.dp-eng-qc.ok{color:#166534}
+		.dp-eng-qc.warn{color:#92400e}
+		.dp-eng-btn{background:#0284c7;color:#fff;border:0;border-radius:10px;padding:14px 18px;font-weight:700;font-size:16px;cursor:pointer;min-height:48px}
+		.dp-eng-btn:hover{background:#0369a1}
+		.dp-eng-btn[disabled]{opacity:.5;cursor:not-allowed}
+		.dp-eng-btn2{background:#eef4fa;color:#0f2a44;border:1px solid #cbd8e3;border-radius:10px;padding:12px 14px;font-weight:600;font-size:15px;cursor:pointer;min-height:44px}
+		.dp-eng-btn2:hover{background:#e2ecf5}
+		.dp-eng-file{display:inline-flex;align-items:center;justify-content:center;text-align:center}
+		.dp-eng-nav{display:flex;justify-content:space-between;gap:10px;margin-top:14px;position:sticky;bottom:0;background:#fff;padding:8px 0 calc(8px + env(safe-area-inset-bottom))}
+		.dp-eng-label{font-weight:700;font-size:14px;margin:14px 0 6px;color:#334155}
+		.dp-eng-chips{display:flex;flex-wrap:wrap;gap:8px}
+		.dp-chip{position:relative;display:inline-flex}
+		.dp-chip input{position:absolute;opacity:0;width:1px;height:1px}
+		.dp-chip span{display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;border:1px solid #cbd8e3;border-radius:999px;background:#fafcfe;font-size:14px;font-weight:600;color:#334155;cursor:pointer}
+		.dp-chip input:checked + span{background:#0284c7;border-color:#0284c7;color:#fff}
+		.dp-chip input:focus-visible + span{outline:2px solid #0369a1;outline-offset:2px}
+		.dp-eng-field{display:block;font-weight:600;font-size:14px;color:#334155;margin:14px 0 6px}
+		.dp-eng-field input[type=range]{width:100%;margin-top:8px}
+		.dp-eng-city{margin:14px 0 6px}
+		.dp-eng-city-cur{font-size:14px;font-weight:700;color:#166534;margin:0 0 6px}
+		.dp-eng-city-input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #cbd8e3;border-radius:10px;font-size:16px;background:#fafcfe}
+		.dp-eng-city-list{margin-top:6px;border:1px solid #cbd8e3;border-radius:10px;overflow:hidden;background:#fff}
+		.dp-eng-city-item{display:block;width:100%;text-align:left;background:#fff;border:0;border-bottom:1px solid #eef2f7;padding:12px 14px;font-size:15px;color:#0f2a44;cursor:pointer}
+		.dp-eng-city-item:last-child{border-bottom:0}
+		.dp-eng-city-item:hover{background:#f1f7fd}
+		.dp-eng-grid{display:grid;grid-template-columns:1fr;gap:10px;margin:10px 0}
+		.dp-eng-form label{display:block;font-weight:600;font-size:13px;color:#334155;margin-bottom:6px}
+		.dp-eng-form input[type=text],.dp-eng-form input[type=tel],.dp-eng-form input[type=email],.dp-eng-form select,.dp-eng-form textarea{width:100%;box-sizing:border-box;padding:11px 10px;border:1px solid #cbd8e3;border-radius:10px;font-size:16px;background:#fafcfe;font-weight:400;margin-top:4px}
+		.dp-eng-full{display:block;margin-bottom:10px}
+		.dp-eng-checks{display:flex;flex-direction:column;gap:8px;margin:12px 0}
+		.dp-eng-check{display:flex!important;align-items:flex-start;gap:8px;font-weight:500!important;font-size:14px!important;line-height:1.4}
+		.dp-eng-check input{width:20px;height:20px;margin-top:1px;flex:0 0 auto}
+		.dp-eng-hp{position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden}
+		.dp-eng-alert{background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:14px;color:#991b1b;font-size:14px}
+		.dp-eng-alert ul{margin:8px 0 0 18px}
+		.dp-eng-ok{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:14px;color:#166534;font-size:14px}
+		.dp-eng-err{color:#b91c1c;font-weight:600;font-size:14px}
+		.dp-eng-summary{background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px;font-size:14px}
+		.dp-eng-summary p{margin:4px 0}
+		.dp-eng-cabs{display:grid;gap:10px}
+		.dp-eng-cab{border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;font-size:14px;background:#fff}
+		.dp-eng-cab p{margin:3px 0;color:#475569}
+		.dp-eng-cab-name{font-weight:700;font-size:15px;color:#0284c7;text-decoration:none}
+		@media(min-width:700px){.dp-eng-grid{grid-template-columns:1fr 1fr}.dp-eng-rec-actions{flex-direction:row;flex-wrap:wrap;align-items:center}.dp-eng-rec-tools{justify-content:flex-start}}
+		@media(max-width:699px){.dp-eng-body{padding:10px 10px 30px}}
 
-	<script>
-	(function () {
-		var root = document.getElementById('dp-eng');
-		if (!root) { return; }
-		var AJAX = root.getAttribute('data-ajax');
-		var NONCE = root.getAttribute('data-nonce');
-		var steps = root.querySelectorAll('.dp-eng-step');
-		var state = {
-			slot: {},
-			active: null,
-			result: null,
-			lat: null,
-			lon: null,
-			session: (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 's-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10)
-		};
+		</style>
 
-		/* DP-QC-START */
-		function dpQcScore(pixels, width, height, origWidth, origHeight) {
-			var issues = [];
-			var ow = origWidth || width;
-			var oh = origHeight || height;
-			if (ow < 640 || oh < 480) { issues.push('rozdzielczosc'); }
-			var n = width * height;
-			if (!n) { return { brightness: 0, sharpness: 0, issues: ['brak_danych'], ok: false }; }
-			var gray = new Float32Array(n);
-			var sum = 0;
-			var i;
-			var p = 0;
-			for (i = 0; i < n; i++, p += 4) {
-				var g = 0.299 * pixels[p] + 0.587 * pixels[p + 1] + 0.114 * pixels[p + 2];
-				gray[i] = g;
-				sum += g;
+		<script>
+		(function () {
+			var root = document.getElementById('dp-eng');
+			if (!root) { return; }
+			if (root.parentNode !== document.body) { document.body.appendChild(root); }
+			var launch = document.getElementById('dp-eng-open');
+			var AJAX = root.getAttribute('data-ajax');
+			var NONCE = root.getAttribute('data-nonce');
+			var steps = root.querySelectorAll('.dp-eng-step');
+			var isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+			var state = { media: null, result: null, lat: null, lon: null, city: '', cityLabel: '', session: '', qrDone: false, qrUrl: '' };
+
+			function randCode(len) {
+				var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+				var out = '';
+				var buf = new Uint8Array(len);
+				try { (window.crypto || window.msCrypto).getRandomValues(buf); } catch (e) { for (var k = 0; k < len; k++) { buf[k] = Math.floor(Math.random() * 256); } }
+				for (var i = 0; i < len; i++) { out += chars.charAt(buf[i] % chars.length); }
+				return out;
 			}
-			var brightness = sum / n;
-			var lapSum = 0;
-			var lapSq = 0;
-			var cnt = 0;
-			for (var y = 1; y < height - 1; y++) {
-				for (var x = 1; x < width - 1; x++) {
-					i = y * width + x;
-					var lap = 4 * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - width] - gray[i + width];
-					lapSum += lap;
-					lapSq += lap * lap;
-					cnt++;
+			var urlSession = (location.search.match(/[?&]sesja=([A-Za-z0-9]{6,40})/) || [])[1] || '';
+			state.session = urlSession || randCode(8);
+
+			/* DP-QC-START */
+			function dpQcScore(pixels, width, height, origWidth, origHeight) {
+				var issues = [];
+				var ow = origWidth || width;
+				var oh = origHeight || height;
+				if (ow < 640 || oh < 480) { issues.push('rozdzielczosc'); }
+				var n = width * height;
+				if (!n) { return { brightness: 0, sharpness: 0, issues: ['brak_danych'], ok: false }; }
+				var gray = new Float32Array(n);
+				var sum = 0;
+				var i;
+				var p = 0;
+				for (i = 0; i < n; i++, p += 4) {
+					var g = 0.299 * pixels[p] + 0.587 * pixels[p + 1] + 0.114 * pixels[p + 2];
+					gray[i] = g;
+					sum += g;
+				}
+				var brightness = sum / n;
+				var lapSum = 0;
+				var lapSq = 0;
+				var cnt = 0;
+				for (var y = 1; y < height - 1; y++) {
+					for (var x = 1; x < width - 1; x++) {
+						i = y * width + x;
+						var lap = 4 * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - width] - gray[i + width];
+						lapSum += lap;
+						lapSq += lap * lap;
+						cnt++;
+					}
+				}
+				var mean = cnt ? lapSum / cnt : 0;
+				var sharpness = cnt ? (lapSq / cnt - mean * mean) : 0;
+				if (brightness < 40) { issues.push('ciemne'); }
+				if (brightness > 225) { issues.push('przeswietlone'); }
+				if (sharpness < 30) { issues.push('nieostre'); }
+				return { brightness: Math.round(brightness), sharpness: Math.round(sharpness), issues: issues, ok: issues.length === 0 };
+			}
+			/* DP-QC-END */
+
+			function qcLabel(code) {
+				var map = { ciemne: 'zbyt ciemne', przeswietlone: 'prześwietlone', nieostre: 'nieostre', rozdzielczosc: 'za niska rozdzielczość', brak_danych: 'brak danych', nieczytelne: 'nieczytelne' };
+				return map[code] || code;
+			}
+
+			/* DP-QR-START */
+			function dpQrMatrix(text) {
+				var bytes = [];
+				for (var i = 0; i < text.length; i++) {
+					var c = text.charCodeAt(i);
+					if (c < 128) { bytes.push(c); }
+					else if (c < 2048) { bytes.push(192 | (c >> 6), 128 | (c & 63)); }
+					else { bytes.push(224 | (c >> 12), 128 | ((c >> 6) & 63), 128 | (c & 63)); }
+				}
+				if (bytes.length > 62) { return null; }
+				var size = 33;
+				var dataCw = 64;
+				var ecCw = 18;
+				var blocks = 2;
+				var blockLen = 32;
+				var bits = [];
+				function pushBits(val, len) { for (var k = len - 1; k >= 0; k--) { bits.push((val >> k) & 1); } }
+				pushBits(4, 4);
+				pushBits(bytes.length, 8);
+				for (i = 0; i < bytes.length; i++) { pushBits(bytes[i], 8); }
+				var capBits = dataCw * 8;
+				var term = 0;
+				while (term < 4 && bits.length < capBits) { bits.push(0); term++; }
+				while (bits.length % 8 !== 0) { bits.push(0); }
+				var dataBytes = [];
+				for (i = 0; i < bits.length; i += 8) {
+					var b = 0;
+					for (var j = 0; j < 8; j++) { b = (b << 1) | bits[i + j]; }
+					dataBytes.push(b);
+				}
+				var toggle = 0;
+				while (dataBytes.length < dataCw) { dataBytes.push(toggle ? 0x11 : 0xEC); toggle ^= 1; }
+				var EXP = [];
+				var LOG = [];
+				var x = 1;
+				for (i = 0; i < 255; i++) { EXP[i] = x; LOG[x] = i; x <<= 1; if (x & 0x100) { x ^= 0x11D; } }
+				for (i = 255; i < 512; i++) { EXP[i] = EXP[i - 255]; }
+				function mul(a, bb) { if (a === 0 || bb === 0) { return 0; } return EXP[LOG[a] + LOG[bb]]; }
+				var gen = [1];
+				for (i = 0; i < ecCw; i++) {
+					var alpha = EXP[i];
+					var q = [gen[0]];
+					for (j = 1; j < gen.length; j++) { q[j] = gen[j] ^ mul(alpha, gen[j - 1]); }
+					q.push(mul(alpha, gen[gen.length - 1]));
+					gen = q;
+				}
+				function rsEc(block) {
+					var res = block.slice();
+					var k;
+					for (k = 0; k < ecCw; k++) { res.push(0); }
+					for (k = 0; k < block.length; k++) {
+						var coef = res[k];
+						if (coef !== 0) {
+							for (var t = 0; t < gen.length; t++) { res[k + t] ^= mul(gen[t], coef); }
+						}
+					}
+					return res.slice(block.length);
+				}
+				var dblocks = [];
+				var eblocks = [];
+				for (var bi = 0; bi < blocks; bi++) {
+					var chunk = dataBytes.slice(bi * blockLen, (bi + 1) * blockLen);
+					dblocks.push(chunk);
+					eblocks.push(rsEc(chunk));
+				}
+				var cw = [];
+				for (i = 0; i < blockLen; i++) { for (bi = 0; bi < blocks; bi++) { cw.push(dblocks[bi][i]); } }
+				for (i = 0; i < ecCw; i++) { for (bi = 0; bi < blocks; bi++) { cw.push(eblocks[bi][i]); } }
+				var m = [];
+				var fixed = [];
+				for (var r = 0; r < size; r++) {
+					m.push([]);
+					fixed.push([]);
+					for (var c2 = 0; c2 < size; c2++) { m[r].push(0); fixed[r].push(false); }
+				}
+				function setF(rr, cc, v) { m[rr][cc] = v ? 1 : 0; fixed[rr][cc] = true; }
+				function finder(r0, c0) {
+					for (var rr = -1; rr <= 7; rr++) {
+						for (var cc = -1; cc <= 7; cc++) {
+							var r = r0 + rr;
+							var c = c0 + cc;
+							if (r < 0 || c < 0 || r >= size || c >= size) { continue; }
+							var inside = rr >= 0 && rr <= 6 && cc >= 0 && cc <= 6;
+							var dark = inside && (rr === 0 || rr === 6 || cc === 0 || cc === 6 || (rr >= 2 && rr <= 4 && cc >= 2 && cc <= 4));
+							setF(r, c, dark);
+						}
+					}
+				}
+				finder(0, 0);
+				finder(0, size - 7);
+				finder(size - 7, 0);
+				for (i = 8; i < size - 8; i++) { setF(6, i, i % 2 === 0); setF(i, 6, i % 2 === 0); }
+				var centers = [6, 26];
+				for (var ca = 0; ca < centers.length; ca++) {
+					for (var cb = 0; cb < centers.length; cb++) {
+						var cr = centers[ca];
+						var cc2 = centers[cb];
+						if (fixed[cr][cc2]) { continue; }
+						for (var ar = -2; ar <= 2; ar++) {
+							for (var ac = -2; ac <= 2; ac++) {
+								setF(cr + ar, cc2 + ac, Math.max(Math.abs(ar), Math.abs(ac)) !== 1);
+							}
+						}
+					}
+				}
+				setF(size - 8, 8, true);
+				for (i = 0; i <= 8; i++) { if (i !== 6) { fixed[8][i] = true; fixed[i][8] = true; } }
+				for (i = 0; i < 8; i++) { fixed[8][size - 1 - i] = true; fixed[size - 1 - i][8] = true; }
+				var totalBits = cw.length * 8;
+				var bitIdx = 0;
+				function getBit(k) { return (cw[k >> 3] >> (7 - (k & 7))) & 1; }
+				var up = true;
+				for (var col = size - 1; col > 0; col -= 2) {
+					if (col === 6) { col = 5; }
+					for (var k2 = 0; k2 < size; k2++) {
+						var rr2 = up ? (size - 1 - k2) : k2;
+						for (var dx = 0; dx < 2; dx++) {
+							var cc3 = col - dx;
+							if (!fixed[rr2][cc3]) {
+								m[rr2][cc3] = bitIdx < totalBits ? getBit(bitIdx) : 0;
+								bitIdx++;
+							}
+						}
+					}
+					up = !up;
+				}
+				function maskBit(k, r, c) {
+					switch (k) {
+						case 0: return (r + c) % 2 === 0;
+						case 1: return r % 2 === 0;
+						case 2: return c % 3 === 0;
+						case 3: return (r + c) % 3 === 0;
+						case 4: return (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0;
+						case 5: return ((r * c) % 2) + ((r * c) % 3) === 0;
+						case 6: return (((r * c) % 2) + ((r * c) % 3)) % 2 === 0;
+						default: return (((r + c) % 2) + ((r * c) % 3)) % 2 === 0;
+					}
+				}
+				function applyMask(k) {
+					for (var r = 0; r < size; r++) {
+						for (var c = 0; c < size; c++) {
+							if (!fixed[r][c] && maskBit(k, r, c)) { m[r][c] ^= 1; }
+						}
+					}
+				}
+				function formatBits(k) {
+					var data = k;
+					var d = data << 10;
+					for (var i2 = 4; i2 >= 0; i2--) {
+						if (d & (1 << (i2 + 10))) { d ^= 0x537 << i2; }
+					}
+					return ((data << 10) | d) ^ 0x5412;
+				}
+				function placeFormat(fbits) {
+					for (var i2 = 0; i2 < 15; i2++) {
+						var v = (fbits >> i2) & 1;
+						if (i2 < 6) { setF(8, i2, v); }
+						else if (i2 === 6) { setF(8, 7, v); }
+						else if (i2 === 7) { setF(8, 8, v); }
+						else if (i2 === 8) { setF(7, 8, v); }
+						else { setF(14 - i2, 8, v); }
+						if (i2 < 8) { setF(8, size - 1 - i2, v); }
+						else { setF(size - 15 + i2, 8, v); }
+					}
+				}
+				function penalty() {
+					var p = 0;
+					var r, c, run;
+					for (r = 0; r < size; r++) {
+						run = 1;
+						for (c = 1; c < size; c++) {
+							if (m[r][c] === m[r][c - 1]) { run++; if (run === 5) { p += 3; } else if (run > 5) { p += 1; } } else { run = 1; }
+						}
+					}
+					for (c = 0; c < size; c++) {
+						run = 1;
+						for (r = 1; r < size; r++) {
+							if (m[r][c] === m[r - 1][c]) { run++; if (run === 5) { p += 3; } else if (run > 5) { p += 1; } } else { run = 1; }
+						}
+					}
+					for (r = 0; r < size - 1; r++) {
+						for (c = 0; c < size - 1; c++) {
+							var v = m[r][c];
+							if (v === m[r][c + 1] && v === m[r + 1][c] && v === m[r + 1][c + 1]) { p += 3; }
+						}
+					}
+					return p;
+				}
+				var bestK = 0;
+				var bestP = null;
+				for (var mk = 0; mk < 8; mk++) {
+					applyMask(mk);
+					var pv = penalty();
+					if (bestP === null || pv < bestP) { bestP = pv; bestK = mk; }
+					applyMask(mk);
+				}
+				applyMask(bestK);
+				placeFormat(formatBits(bestK));
+				return { size: size, modules: m, mask: bestK };
+
+			}
+			/* DP-QR-END */
+
+			function drawQr(el, text) {
+				var mat = null;
+				try { mat = dpQrMatrix(text); } catch (e) { mat = null; }
+				if (!mat) { el.textContent = ''; return false; }
+				var qz = 4;
+				var scale = 6;
+				var total = mat.size + qz * 2;
+				var c = document.createElement('canvas');
+				c.width = total * scale;
+				c.height = total * scale;
+				var ctx = c.getContext('2d');
+				ctx.fillStyle = '#ffffff';
+				ctx.fillRect(0, 0, c.width, c.height);
+				ctx.fillStyle = '#000000';
+				for (var r = 0; r < mat.size; r++) {
+					for (var cc = 0; cc < mat.size; cc++) {
+						if (mat.modules[r][cc]) { ctx.fillRect((cc + qz) * scale, (r + qz) * scale, scale, scale); }
+					}
+				}
+				el.innerHTML = '';
+				el.appendChild(c);
+				return true;
+			}
+
+			var voice = null;
+			function pickVoice() {
+				try {
+					if (!window.speechSynthesis) { return; }
+					var vs = speechSynthesis.getVoices() || [];
+					for (var i = 0; i < vs.length; i++) {
+						if (/^pl/i.test(vs[i].lang) || /polish/i.test(vs[i].name)) { voice = vs[i]; return; }
+					}
+				} catch (e) {}
+			}
+			if (window.speechSynthesis) {
+				pickVoice();
+				try { speechSynthesis.onvoiceschanged = pickVoice; } catch (e) {}
+			}
+			function showCue(text) {
+				var box = document.getElementById('dp-eng-cue');
+				if (box) { box.textContent = text; }
+			}
+			function speak(text) {
+				showCue(text);
+				try {
+					if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) { return; }
+					speechSynthesis.cancel();
+					var u = new SpeechSynthesisUtterance(text);
+					u.lang = 'pl-PL';
+					if (voice) { u.voice = voice; }
+					u.rate = 1;
+					speechSynthesis.speak(u);
+				} catch (e) {}
+			}
+			function vibrate(pattern) {
+				try { if (navigator.vibrate) { navigator.vibrate(pattern); } } catch (e) {}
+			}
+			function el(tag, cls, text) {
+				var e = document.createElement(tag);
+				if (cls) { e.className = cls; }
+				if (text !== undefined && text !== null) { e.textContent = String(text); }
+				return e;
+			}
+
+			function ensureQr() {
+				if (state.qrDone) { return; }
+				var url = location.origin + location.pathname + '?sesja=' + encodeURIComponent(state.session);
+				state.qrUrl = url;
+				var urlEl = document.getElementById('dp-eng-qr-url');
+				if (urlEl) { urlEl.textContent = url; }
+				var box = document.getElementById('dp-eng-qr');
+				if (box) { drawQr(box, url); }
+				state.qrDone = true;
+			}
+
+			function show(n) {
+				Array.prototype.forEach.call(steps, function (s) {
+					s.hidden = parseInt(s.getAttribute('data-step'), 10) !== n;
+				});
+				if (n !== 1) { stopCapture(); }
+				if (n === 1) {
+					var desk = document.getElementById('dp-eng-desktop');
+					if (desk && !isTouch) { desk.hidden = false; ensureQr(); }
+				}
+				if (n === 2 && !state.city) { locate(); }
+				if (root.scrollTo) { root.scrollTo(0, 0); }
+			}
+			function openOverlay(n) {
+				root.hidden = false;
+				document.documentElement.className += ' dp-eng-lock';
+				show(n);
+				if (location.hash !== '#badanie') {
+					try { history.pushState({ dpEng: 1 }, '', '#badanie'); } catch (e) { location.hash = '#badanie'; }
 				}
 			}
-			var mean = cnt ? lapSum / cnt : 0;
-			var sharpness = cnt ? (lapSq / cnt - mean * mean) : 0;
-			if (brightness < 40) { issues.push('ciemne'); }
-			if (brightness > 225) { issues.push('przeswietlone'); }
-			if (sharpness < 30) { issues.push('nieostre'); }
-			return {
-				brightness: Math.round(brightness),
-				sharpness: Math.round(sharpness),
-				issues: issues,
-				ok: issues.length === 0
-			};
-		}
-		/* DP-QC-END */
+			function closeOverlay() {
+				stopCapture();
+				speechStop();
+				root.hidden = true;
+				document.documentElement.className = document.documentElement.className.replace(/\s*dp-eng-lock/g, '');
+				if (location.hash === '#badanie') {
+					try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { location.hash = ''; }
+				}
+			}
+			function speechStop() {
+				try { if (window.speechSynthesis) { speechSynthesis.cancel(); } } catch (e) {}
+			}
 
-		function qcLabel(code) {
-			var map = {
-				ciemne: 'zbyt ciemne',
-				przeswietlone: 'prześwietlone',
-				nieostre: 'nieostre',
-				rozdzielczosc: 'za niska rozdzielczość',
-				brak_danych: 'brak danych'
-			};
-			return map[code] || code;
-		}
-
-		function show(n) {
-			Array.prototype.forEach.call(steps, function (s) {
-				s.hidden = parseInt(s.getAttribute('data-step'), 10) !== n;
+			if (launch) {
+				launch.addEventListener('click', function () { openOverlay(state.media ? 2 : 1); });
+			}
+			document.getElementById('dp-eng-close').addEventListener('click', closeOverlay);
+			document.addEventListener('keydown', function (e) {
+				if (e.key === 'Escape' && !root.hidden) { closeOverlay(); }
 			});
-			if (n !== 1) { stopCam(); }
-			if (root.scrollIntoView) { root.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-		}
+			window.addEventListener('popstate', function () {
+				if (!root.hidden && location.hash !== '#badanie') { closeOverlay(); }
+			});
+			if (urlSession) { setTimeout(function () { openOverlay(1); }, 250); }
 
-		function setPhoto(slot, canvas) {
-			var dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-			var sw = canvas.width;
-			var sh = canvas.height;
-			if (canvas.width > 640) {
-				sw = 640;
-				sh = Math.max(1, Math.round(canvas.height * (640 / canvas.width)));
-			}
-			var small = document.createElement('canvas');
-			small.width = sw;
-			small.height = sh;
-			small.getContext('2d').drawImage(canvas, 0, 0, sw, sh);
-			var qc = { ok: true, brightness: 0, sharpness: 0, issues: [] };
-			try {
-				var img = small.getContext('2d').getImageData(0, 0, sw, sh);
-				qc = dpQcScore(img.data, sw, sh, canvas.width, canvas.height);
-			} catch (e) {
-				qc = { ok: true, brightness: 0, sharpness: 0, issues: [] };
-			}
-			state.slot[slot] = { dataUrl: dataUrl, qc: qc };
-			var prev = root.querySelector('[data-preview="' + slot + '"]');
-			prev.innerHTML = '';
-			var im = document.createElement('img');
-			im.src = dataUrl;
-			im.alt = 'Podgląd zdjęcia';
-			prev.appendChild(im);
-			var box = root.querySelector('[data-qc="' + slot + '"]');
-			box.className = 'dp-eng-qc ' + (qc.ok ? 'ok' : 'warn');
-			if (qc.ok) {
-				box.textContent = 'QC OK (jasność ' + qc.brightness + ', ostrość ' + qc.sharpness + ')';
-			} else {
-				box.textContent = 'QC: ' + qc.issues.map(qcLabel).join(', ') + ' — popraw zdjęcie lub zaakceptuj ostrzeżenia';
-			}
-		}
+			var MIMES = ['video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+			var MAX_REC_MS = 8500;
+			var rec = { stream: null, recorder: null, chunks: [], timers: [], facing: 'user', torch: false, watch: null, lastSpeak: 0, capturing: false, liveClass: '' };
+			var CUES_FRONT = [
+				[0, 'Otwórz szerzej usta. Pokaż zęby i dziąsła.'],
+				[2000, 'Powoli przesuń telefon w lewo.'],
+				[3500, 'Teraz w prawo.'],
+				[5000, 'Obróć lekko w stronę światła.'],
+				[6500, 'Jeszcze chwilę. Trzy, dwa, jeden. Gotowe.']
+			];
+			var CUES_REAR = [
+				[0, 'Trzymaj telefon piętnaście do dwudziestu centymetrów od ust. Lampa włączona.'],
+				[2000, 'Podnieś telefon trochę wyżej.'],
+				[3200, 'Teraz opuść niżej.'],
+				[4400, 'Przybliż trochę.'],
+				[5600, 'Odsuń trochę.'],
+				[6600, 'Przesuń w lewo. I w prawo.'],
+				[7600, 'Trzy, dwa, jeden. Gotowe.']
+			];
 
-		var video = document.getElementById('dp-eng-video');
-		var camBox = document.getElementById('dp-eng-cam');
-		var camMsg = document.getElementById('dp-eng-cam-msg');
-		var stream = null;
-
-		function stopCam() {
-			if (stream) {
-				try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
-				stream = null;
+			function clearTimers() {
+				rec.timers.forEach(function (t) { clearTimeout(t); });
+				rec.timers = [];
 			}
-			if (camBox) { camBox.hidden = true; }
-			if (video) { video.srcObject = null; }
-		}
-
-		Array.prototype.forEach.call(root.querySelectorAll('[data-cam]'), function (btn) {
-			btn.addEventListener('click', function () {
-				var slot = btn.getAttribute('data-cam');
-				if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-					camBox.hidden = false;
-					camMsg.textContent = 'Brak dostępu do aparatu (wymagany HTTPS) — użyj „Wybierz plik”.';
+			function pickMime() {
+				if (!window.MediaRecorder) { return ''; }
+				for (var i = 0; i < MIMES.length; i++) {
+					try { if (MediaRecorder.isTypeSupported(MIMES[i])) { return MIMES[i]; } } catch (e) {}
+				}
+				return '';
+			}
+			function stopStream() {
+				if (rec.stream) {
+					try { rec.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+					rec.stream = null;
+				}
+				try { var live = document.getElementById('dp-eng-live'); if (live) { live.srcObject = null; } } catch (e) {}
+			}
+			function hideStage() {
+				var st = document.getElementById('dp-eng-rec-stage');
+				if (st) { st.hidden = true; st.className = 'dp-eng-rec-stage'; }
+				if (rec.watch) { clearInterval(rec.watch); rec.watch = null; }
+			}
+			function stopCapture() {
+				clearTimers();
+				var was = rec.capturing;
+				rec.capturing = false;
+				if (was) {
+					try {
+						if (rec.recorder && rec.recorder.state !== 'inactive') { rec.recorder.stop(); return; }
+					} catch (e) {}
+				}
+				if (rec.watch) { clearInterval(rec.watch); rec.watch = null; }
+				stopStream();
+				hideStage();
+			}
+			function startRec() {
+				var msg = document.getElementById('dp-eng-rec-msg');
+				if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+					msg.textContent = 'Ta przeglądarka nie nagrywa w przeglądarce — użyj „Użyj aparatu telefonu” lub wgraj plik wideo.';
 					return;
 				}
-				state.active = slot;
-				camBox.hidden = false;
-				camMsg.textContent = 'Uruchamiam aparat…';
-				navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false }).then(function (s) {
-					stopCam();
-					camBox.hidden = false;
-					stream = s;
-					video.srcObject = s;
-					camMsg.textContent = 'Ustaw ząb/zęby w kadrze i zrób zdjęcie.';
-				}).catch(function () {
-					camMsg.textContent = 'Brak zgody lub brak aparatu — użyj „Wybierz plik”.';
-				});
-			});
-		});
-
-		document.getElementById('dp-eng-shot').addEventListener('click', function () {
-			if (!stream || !video.videoWidth || !state.active) { return; }
-			var c = document.createElement('canvas');
-			c.width = video.videoWidth;
-			c.height = video.videoHeight;
-			c.getContext('2d').drawImage(video, 0, 0);
-			setPhoto(state.active, c);
-			state.active = null;
-			stopCam();
-		});
-
-		document.getElementById('dp-eng-cam-close').addEventListener('click', function () {
-			state.active = null;
-			stopCam();
-		});
-
-		Array.prototype.forEach.call(root.querySelectorAll('input[type="file"][data-file]'), function (inp) {
-			inp.addEventListener('change', function () {
-				var f = inp.files && inp.files[0];
-				if (!f) { return; }
-				var slot = inp.getAttribute('data-file');
-				var fr = new FileReader();
-				fr.onload = function () {
-					var img = new Image();
-					img.onload = function () {
-						var c = document.createElement('canvas');
-						c.width = img.naturalWidth;
-						c.height = img.naturalHeight;
-						c.getContext('2d').drawImage(img, 0, 0);
-						setPhoto(slot, c);
-					};
-					img.src = fr.result;
+				stopCapture();
+				msg.textContent = 'Uruchamiam kamerę…';
+				var constraints = {
+					video: {
+						facingMode: rec.facing === 'environment' ? { ideal: 'environment' } : { ideal: 'user' },
+						width: { ideal: 1280 },
+						height: { ideal: 720 }
+					},
+					audio: false
 				};
-				fr.readAsDataURL(f);
-				inp.value = '';
-			});
-		});
-
-		Array.prototype.forEach.call(root.querySelectorAll('[data-go]'), function (b) {
-			b.addEventListener('click', function () {
-				var n = parseInt(b.getAttribute('data-go'), 10);
-				if (!isNaN(n)) { show(n); }
-			});
-		});
-
-		var pain = document.getElementById('dp-eng-pain');
-		if (pain) {
-			pain.addEventListener('input', function () {
-				document.getElementById('dp-eng-pain-val').textContent = pain.value;
-			});
-		}
-
-		document.getElementById('dp-eng-photo-next').addEventListener('click', function () {
-			if (!state.slot.zeby) {
-				alert('Dodaj zdjęcie zębów (slot obowiązkowy).');
-				return;
-			}
-			var bad = false;
-			Object.keys(state.slot).forEach(function (k) {
-				if (state.slot[k].qc && !state.slot[k].qc.ok) { bad = true; }
-			});
-			if (bad && !document.getElementById('dp-eng-qc-accept').checked) {
-				alert('Niektóre zdjęcia nie przeszły QC. Popraw zdjęcie lub zaznacz akceptację ostrzeżeń QC.');
-				return;
-			}
-			show(2);
-		});
-
-		function interviewData() {
-			var fd = new FormData(document.getElementById('dp-eng-interview'));
-			fd.append('action', 'dp_engine01_triage');
-			fd.append('nonce', NONCE);
-			if (state.lat !== null && state.lon !== null) {
-				fd.append('lat', state.lat);
-				fd.append('lon', state.lon);
-			}
-			return fd;
-		}
-
-		function withGeo(cb) {
-			var geo = document.querySelector('#dp-eng-interview [name="use_geo"]');
-			if (!geo || !geo.checked || !navigator.geolocation) { cb(); return; }
-			var done = false;
-			var fin = function () {
-				if (done) { return; }
-				done = true;
-				cb();
-			};
-			navigator.geolocation.getCurrentPosition(function (p) {
-				state.lat = p.coords.latitude.toFixed(6);
-				state.lon = p.coords.longitude.toFixed(6);
-				fin();
-			}, fin, { timeout: 4000, maximumAge: 300000 });
-			setTimeout(fin, 4500);
-		}
-
-		function el(tag, cls, text) {
-			var e = document.createElement(tag);
-			if (cls) { e.className = cls; }
-			if (text !== undefined && text !== null) { e.textContent = String(text); }
-			return e;
-		}
-
-		function renderResult(data) {
-			var box = document.getElementById('dp-eng-result');
-			var next = document.getElementById('dp-eng-to-consent');
-			var sel = document.getElementById('dp-eng-clinic');
-			box.innerHTML = '';
-			sel.innerHTML = '';
-			var t = data.triage || {};
-
-			if (t.red_flag) {
-				var rf = el('div', 'dp-eng-alert');
-				rf.appendChild(el('strong', '', '⚠ Objaw wymagający pilnej pomocy'));
-				rf.appendChild(el('p', '', t.emergency_text || ''));
-				var ul = el('ul', '');
-				Object.keys(t.red_flags || {}).forEach(function (k) {
-					ul.appendChild(el('li', '', k + ': ' + t.red_flags[k]));
+				navigator.mediaDevices.getUserMedia(constraints).then(function (stream) {
+					rec.stream = stream;
+					var live = document.getElementById('dp-eng-live');
+					live.srcObject = stream;
+					live.className = rec.facing === 'user' ? 'dp-eng-mirror' : '';
+					document.getElementById('dp-eng-rec-stage').hidden = false;
+					document.getElementById('dp-eng-rec-actions').hidden = true;
+					document.getElementById('dp-eng-preview-zone').hidden = true;
+					updateTorch();
+					var mime = pickMime();
+					try {
+						rec.recorder = mime ? new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 2500000 }) : new MediaRecorder(stream);
+					} catch (e) {
+						msg.textContent = 'Nie udało się uruchomić nagrywania — użyj „Użyj aparatu telefonu”.';
+						stopStream();
+						hideStage();
+						document.getElementById('dp-eng-rec-actions').hidden = false;
+						return;
+					}
+					rec.chunks = [];
+					rec.recorder.ondataavailable = function (e) { if (e.data && e.data.size) { rec.chunks.push(e.data); } };
+					rec.recorder.onstop = function () { onRecStop(); };
+					msg.textContent = '';
+					speak('Nagrywanie zacznie się za 3 sekundy. Trzymaj telefon piętnaście do dwudziestu centymetrów od ust.');
+					rec.timers.push(setTimeout(beginCapture, 3000));
+				}).catch(function () {
+					msg.textContent = 'Brak dostępu do kamery lub brak zgody. Użyj „Użyj aparatu telefonu” albo wybierz plik wideo.';
 				});
-				rf.appendChild(ul);
-				box.appendChild(rf);
-				box.appendChild(el('p', 'dp-eng-note', 'W tej sytuacji nie tworzymy zgłoszenia do gabinetu — zgłoś się po pomoc doraźną.'));
-				box.appendChild(el('p', 'dp-eng-note', t.disclaimer || ''));
-				next.disabled = true;
-				return;
+			}
+			function beginCapture() {
+				if (!rec.recorder) { return; }
+				try { rec.recorder.start(); } catch (e) { return; }
+				rec.capturing = true;
+				vibrate(80);
+				var cues = rec.facing === 'environment' ? CUES_REAR : CUES_FRONT;
+				cues.forEach(function (c) {
+					rec.timers.push(setTimeout(function () { if (rec.capturing) { speak(c[1]); } }, c[0]));
+				});
+				var st = document.getElementById('dp-eng-rec-stage');
+				st.className = rec.facing === 'user' ? 'dp-eng-rec-stage dp-eng-light' : 'dp-eng-rec-stage';
+				startWatch();
+				rec.timers.push(setTimeout(function () { stopCapture(); }, MAX_REC_MS));
+			}
+			function onRecStop() {
+				var msg = document.getElementById('dp-eng-rec-msg');
+				stopStream();
+				hideStage();
+				document.getElementById('dp-eng-rec-actions').hidden = false;
+				var type = 'video/webm';
+				try { type = (rec.recorder && rec.recorder.mimeType) || type; } catch (e) {}
+				var blob = new Blob(rec.chunks, { type: type });
+				rec.chunks = [];
+				if (!blob.size) {
+					msg.textContent = 'Nagranie nie powiodło się — spróbuj ponownie.';
+					return;
+				}
+				processVideo(blob, 'browser');
 			}
 
-			var urg = { planowa: 'Wizyta planowa', pilna: 'Wizyta pilna (w ciągu 24–48 h)' }[t.urgency] || t.urgency;
-			var head = el('div', 'dp-eng-summary');
-			head.appendChild(el('h4', '', 'Wstępna kwalifikacja: ' + (t.service_label || '')));
-			head.appendChild(el('p', '', 'Specjalista: ' + (t.specialist || '') + ' · Pilność: ' + urg));
-			if (t.price) {
-				head.appendChild(el('p', '', 'Orientacyjny koszt: ' + t.price.min + '–' + t.price.max + ' zł (widełki regionalne, do potwierdzenia w gabinecie)'));
+			function startWatch() {
+				var live = document.getElementById('dp-eng-live');
+				var c = document.createElement('canvas');
+				c.width = 64;
+				c.height = 36;
+				var ctx = c.getContext('2d');
+				rec.lastSpeak = 0;
+				rec.watch = setInterval(function () {
+					if (!rec.capturing || !live || !live.videoWidth) { return; }
+					try { ctx.drawImage(live, 0, 0, 64, 36); } catch (e) { return; }
+					var d;
+					try { d = ctx.getImageData(0, 0, 64, 36).data; } catch (e) { return; }
+					var sum = 0;
+					for (var i = 0; i < d.length; i += 4) { sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; }
+					var luma = sum / (64 * 36);
+					var now = Date.now();
+					if (now - rec.lastSpeak < 2500) { return; }
+					if (luma < 45) { rec.lastSpeak = now; speak('Ciemno. Włącz lampę lub obróć się w stronę światła.'); }
+					else if (luma > 215) { rec.lastSpeak = now; speak('Za jasno. Odsuń się od okna.'); }
+				}, 500);
 			}
-			if (t.procedure) {
-				head.appendChild(el('p', '', 'Orientacyjny czas fotela: ' + t.procedure.time + ' · Materiały/sprzęt: ' + t.procedure.materials));
-			}
-			if (t.summary) { head.appendChild(el('p', 'dp-eng-note', t.summary)); }
-			(t.notes || []).forEach(function (n) { head.appendChild(el('p', 'dp-eng-note', '• ' + n)); });
-			head.appendChild(el('p', 'dp-eng-note', t.disclaimer || ''));
-			box.appendChild(head);
 
-			box.appendChild(el('h4', '', 'Dopasowane gabinety' + (data.city_label ? ' — ' + data.city_label : '')));
-			if (data.notice) { box.appendChild(el('p', 'dp-eng-note', data.notice)); }
-			var list = el('div', 'dp-eng-cabs');
-			var cabs = data.cabinets || [];
-			cabs.forEach(function (c) {
-				var card = el('div', 'dp-eng-cab');
-				var a = el('a', 'dp-eng-cab-name', c.title);
-				a.href = c.url;
-				a.target = '_blank';
-				a.rel = 'noopener';
-				card.appendChild(a);
-				if (c.address) { card.appendChild(el('p', '', c.address)); }
-				var meta = [];
-				if (c.nfz) { meta.push('NFZ'); }
-				if (c.distance !== null && c.distance !== undefined) { meta.push('~' + c.distance + ' km'); }
-				if (meta.length) { card.appendChild(el('p', 'dp-eng-note', meta.join(' · '))); }
-				list.appendChild(card);
-				var opt = document.createElement('option');
-				opt.value = c.id;
-				opt.textContent = c.title + (c.address ? ' — ' + c.address : '');
-				sel.appendChild(opt);
+			function updateTorch() {
+				var btn = document.getElementById('dp-eng-torch');
+				btn.disabled = true;
+				btn.textContent = 'Lampa';
+				rec.torch = false;
+				if (!rec.stream) { return; }
+				var track = null;
+				try { track = rec.stream.getVideoTracks()[0]; } catch (e) {}
+				if (!track || !track.getCapabilities) { return; }
+				var caps = null;
+				try { caps = track.getCapabilities(); } catch (e) {}
+				if (caps && caps.torch) { btn.disabled = false; }
+			}
+			document.getElementById('dp-eng-torch').addEventListener('click', function () {
+				if (!rec.stream) { return; }
+				var track = null;
+				try { track = rec.stream.getVideoTracks()[0]; } catch (e) {}
+				if (!track || !track.applyConstraints) { return; }
+				var btn = this;
+				rec.torch = !rec.torch;
+				try {
+					track.applyConstraints({ advanced: [{ torch: rec.torch }] }).then(function () {
+						btn.textContent = rec.torch ? 'Lampa: wł.' : 'Lampa';
+					}).catch(function () {
+						rec.torch = false;
+						btn.textContent = 'Lampa';
+					});
+				} catch (e) {
+					rec.torch = false;
+				}
 			});
-			box.appendChild(list);
-			next.disabled = cabs.length === 0;
-		}
+			document.getElementById('dp-eng-cam-flip').addEventListener('click', function () {
+				if (rec.capturing) { return; }
+				rec.facing = rec.facing === 'user' ? 'environment' : 'user';
+				this.textContent = 'Kamera: ' + (rec.facing === 'user' ? 'przednia' : 'tylna');
+				if (rec.stream) { startRec(); }
+			});
+			document.getElementById('dp-eng-rec-start').addEventListener('click', startRec);
+			document.getElementById('dp-eng-rec-stop').addEventListener('click', function () { stopCapture(); });
 
-		var triageBtn = document.getElementById('dp-eng-triage');
-		triageBtn.addEventListener('click', function () {
-			var form = document.getElementById('dp-eng-interview');
-			var city = form.querySelector('[name="city"]');
-			if (city && !city.value) {
-				alert('Wybierz miasto.');
-				return;
+			Array.prototype.forEach.call(document.querySelectorAll('#dp-eng input[type="file"][data-video-file]'), function (inp) {
+				inp.addEventListener('change', function () {
+					var f = inp.files && inp.files[0];
+					if (!f) { return; }
+					var src = inp.getAttribute('data-video-file') || 'upload';
+					if (src === 'native') {
+						speak('Nagraj 8 do 10 sekund. Trzymaj telefon piętnaście do dwudziestu centymetrów od ust i powoli przesuwaj w lewo i w prawo.');
+					}
+					processVideo(f, src);
+					inp.value = '';
+				});
+			});
+			document.getElementById('dp-eng-copy').addEventListener('click', function () {
+				var url = state.qrUrl || '';
+				var btn = this;
+				if (navigator.clipboard && navigator.clipboard.writeText) {
+					navigator.clipboard.writeText(url).then(function () {
+						btn.textContent = 'Skopiowano';
+						setTimeout(function () { btn.textContent = 'Kopiuj link'; }, 1500);
+					});
+				} else {
+					window.prompt('Skopiuj link:', url);
+				}
+			});
+
+			function seekTo(v, t) {
+				return new Promise(function (resolve) {
+					var done = false;
+					var fin = function () {
+						if (done) { return; }
+						done = true;
+						v.removeEventListener('seeked', fin);
+						resolve();
+					};
+					v.addEventListener('seeked', fin);
+					setTimeout(fin, 1500);
+					try { v.currentTime = t; } catch (e) { fin(); }
+				});
 			}
-			triageBtn.disabled = true;
-			var box = document.getElementById('dp-eng-result');
-			box.innerHTML = '';
-			box.appendChild(el('p', 'dp-eng-note', 'Liczę wstępną kwalifikację…'));
-			show(3);
-			withGeo(function () {
+			function processVideo(blob, source) {
+				var msg = document.getElementById('dp-eng-rec-msg');
+				msg.textContent = 'Przetwarzam nagranie (QC)…';
+				document.getElementById('dp-eng-preview-zone').hidden = true;
+				var url = URL.createObjectURL(blob);
+				var v = document.createElement('video');
+				v.preload = 'auto';
+				v.muted = true;
+				v.playsInline = true;
+				v.src = url;
+				v.addEventListener('loadedmetadata', function () {
+					var dur = isFinite(v.duration) ? v.duration : 0;
+					if (dur && dur < 2.5) {
+						msg.textContent = 'Nagranie jest za krótkie (min. 3 s). Nagraj ponownie.';
+						URL.revokeObjectURL(url);
+						return;
+					}
+					collectFrames(v, url, blob, source, dur);
+				});
+				v.addEventListener('error', function () {
+					msg.textContent = 'Nie udało się odczytać nagrania — spróbuj ponownie.';
+					URL.revokeObjectURL(url);
+				});
+			}
+			function collectFrames(v, url, blob, source, dur) {
+				var W = v.videoWidth || 640;
+				var H = v.videoHeight || 480;
+				var times = [];
+				var maxT = Math.max(0.3, (dur || 8) - 0.2);
+				for (var t = 0.2; t < maxT && times.length < 20; t += 0.5) { times.push(Math.round(t * 10) / 10); }
+				var results = [];
+				var idx = 0;
+				function step() {
+					if (idx >= times.length) { finalizeMedia(url, blob, source, dur || 0, W, H, results); return; }
+					var tt = times[idx++];
+					seekTo(v, tt).then(function () {
+						var cw = v.videoWidth || W;
+						var ch = v.videoHeight || H;
+						var c = document.createElement('canvas');
+						c.width = cw;
+						c.height = ch;
+						try { c.getContext('2d').drawImage(v, 0, 0, cw, ch); } catch (e) {}
+						var sc = cw > 640 ? 640 : cw;
+						var sh = cw > 640 ? Math.round(ch * 640 / cw) : ch;
+						var small = document.createElement('canvas');
+						small.width = sc;
+						small.height = sh;
+						try { small.getContext('2d').drawImage(c, 0, 0, sc, sh); } catch (e) {}
+						var qc = { ok: true, brightness: 0, sharpness: 0, issues: [] };
+						try { qc = dpQcScore(small.getContext('2d').getImageData(0, 0, sc, sh).data, sc, sh, cw, ch); } catch (e) {}
+						if (c.toBlob) {
+							c.toBlob(function (b) { results.push({ t: tt, qc: qc, blob: b }); step(); }, 'image/jpeg', 0.85);
+						} else {
+							results.push({ t: tt, qc: qc, blob: null });
+							step();
+						}
+					});
+				}
+				step();
+			}
+			function finalizeMedia(url, blob, source, dur, W, H, results) {
+				var msg = document.getElementById('dp-eng-rec-msg');
+				var valid = results.filter(function (r) { return r.blob; });
+				if (!valid.length) {
+					msg.textContent = 'Nie udało się wybrać klatek z nagrania — nagraj ponownie.';
+					URL.revokeObjectURL(url);
+					return;
+				}
+				var okFrames = valid.filter(function (r) { return r.qc.ok; });
+				var qcOk = okFrames.length >= Math.ceil(valid.length / 2);
+				var issues = [];
+				valid.forEach(function (r) {
+					(r.qc.issues || []).forEach(function (is) { if (issues.indexOf(is) === -1) { issues.push(is); } });
+				});
+				if (!qcOk && issues.length === 0) { issues.push('nieczytelne'); }
+				var scored = valid.slice().sort(function (a, b) {
+					return ((b.qc.ok ? 1 : 0) - (a.qc.ok ? 1 : 0)) || (b.qc.sharpness - a.qc.sharpness);
+				});
+				var poster = scored[0];
+				var chosen = [];
+				for (var i = 0; i < scored.length && chosen.length < 5; i++) {
+					var cand = scored[i];
+					if (cand === poster) { continue; }
+					var far = true;
+					for (var j = 0; j < chosen.length; j++) {
+						if (Math.abs(chosen[j].t - cand.t) < 0.8) { far = false; break; }
+					}
+					if (far) { chosen.push(cand); }
+				}
+				chosen.sort(function (a, b) { return a.t - b.t; });
+				var dDur = Math.round(dur * 10) / 10;
+				state.media = {
+					blob: blob,
+					url: url,
+					source: source,
+					mime: blob.type || 'video/webm',
+					duration: dDur,
+					width: W,
+					height: H,
+					posterBlob: poster.blob,
+					frames: chosen,
+					qc: {
+						ok: qcOk,
+						issues: issues,
+						duration: dDur,
+						frames: valid.map(function (r) { return { t: r.t, brightness: r.qc.brightness, sharpness: r.qc.sharpness, ok: r.qc.ok }; })
+					}
+				};
+				showPreview();
+			}
+			function showPreview() {
+				var m = state.media;
+				var zone = document.getElementById('dp-eng-preview-zone');
+				var vid = document.getElementById('dp-eng-preview');
+				vid.src = m.url;
+				try { vid.load(); } catch (e) {}
+				zone.hidden = false;
+				document.getElementById('dp-eng-rec-actions').hidden = true;
+				document.getElementById('dp-eng-rec-msg').textContent = '';
+				var qbox = document.getElementById('dp-eng-qc');
+				qbox.className = 'dp-eng-qc ' + (m.qc.ok ? 'ok' : 'warn');
+				if (m.qc.ok) {
+					qbox.textContent = 'QC OK — ' + m.duration + ' s, ' + m.width + '×' + m.height + ', klatek: ' + (m.frames.length + 1);
+				} else {
+					qbox.textContent = 'QC: ' + m.qc.issues.map(qcLabel).join(', ') + ' — popraw nagranie lub zaakceptuj ostrzeżenia';
+				}
+			}
+			document.getElementById('dp-eng-retake').addEventListener('click', function () {
+				if (state.media && state.media.url) { try { URL.revokeObjectURL(state.media.url); } catch (e) {} }
+				state.media = null;
+				document.getElementById('dp-eng-preview-zone').hidden = true;
+				document.getElementById('dp-eng-rec-actions').hidden = false;
+				document.getElementById('dp-eng-qc').textContent = '';
+			});
+
+			function setCity(slug, label, note) {
+				state.city = slug;
+				state.cityLabel = label;
+				var inp = document.getElementById('dp-eng-city');
+				if (inp) { inp.value = slug; }
+				var cur = document.getElementById('dp-eng-city-current');
+				if (cur) { cur.textContent = 'Miasto: ' + label + (note ? ' ' + note : '') + ' (wpisz poniżej, aby zmienić)'; }
+			}
+			function setCityStatus(text) {
+				var cur = document.getElementById('dp-eng-city-current');
+				if (cur) { cur.textContent = text; }
+			}
+			function locate() {
+				if (!navigator.geolocation) { setCityStatus('Wpisz miasto poniżej'); return; }
+				setCityStatus('Wykrywam lokalizację…');
+				navigator.geolocation.getCurrentPosition(function (p) {
+					state.lat = p.coords.latitude.toFixed(6);
+					state.lon = p.coords.longitude.toFixed(6);
+					var fd = new FormData();
+					fd.append('action', 'dp_engine01_locate');
+					fd.append('nonce', NONCE);
+					fd.append('lat', state.lat);
+					fd.append('lon', state.lon);
+					fetch(AJAX, { method: 'POST', body: fd, credentials: 'same-origin' })
+						.then(function (r) { return r.json(); })
+						.then(function (j) {
+							if (j && j.success && j.data && j.data.city) {
+								var d = j.data.distance;
+								setCity(j.data.city, j.data.city_label, (d !== null && d !== undefined) ? '(≈' + d + ' km)' : '');
+							} else {
+								setCityStatus('Nie rozpoznaliśmy miasta — wpisz je poniżej');
+							}
+						})
+						.catch(function () { setCityStatus('Nie udało się ustalić miasta — wpisz je poniżej'); });
+				}, function () {
+					setCityStatus('Brak zgody na lokalizację — wpisz miasto poniżej');
+				}, { timeout: 5000, maximumAge: 300000 });
+			}
+
+			var cityTimer = null;
+			var cityQ = document.getElementById('dp-eng-city-q');
+			if (cityQ) {
+				cityQ.addEventListener('input', function () {
+					clearTimeout(cityTimer);
+					var q = cityQ.value.trim();
+					var list = document.getElementById('dp-eng-city-list');
+					if (q.length < 2) { list.hidden = true; list.innerHTML = ''; return; }
+					cityTimer = setTimeout(function () {
+						var fd = new FormData();
+						fd.append('action', 'dp_engine01_city_search');
+						fd.append('nonce', NONCE);
+						fd.append('q', q);
+						fetch(AJAX, { method: 'POST', body: fd, credentials: 'same-origin' })
+							.then(function (r) { return r.json(); })
+							.then(function (j) {
+								if (!j || !j.success) { return; }
+								var items = (j.data && j.data.items) || [];
+								list.innerHTML = '';
+								if (!items.length) { list.hidden = true; return; }
+								items.forEach(function (it) {
+									var b = document.createElement('button');
+									b.type = 'button';
+									b.className = 'dp-eng-city-item';
+									b.textContent = it.name + (it.count ? '' : ' (brak placówek)');
+									b.addEventListener('click', function () {
+										setCity(it.slug, it.name, '');
+										list.hidden = true;
+										cityQ.value = '';
+									});
+									list.appendChild(b);
+								});
+								list.hidden = false;
+							})
+							.catch(function () {});
+					}, 250);
+				});
+			}
+
+			var pain = document.getElementById('dp-eng-pain');
+			if (pain) {
+				pain.addEventListener('input', function () {
+					document.getElementById('dp-eng-pain-val').textContent = pain.value;
+				});
+			}
+			document.getElementById('dp-eng-media-next').addEventListener('click', function () {
+				if (!state.media) {
+					alert('Najpierw nagraj film (albo wgraj plik wideo).');
+					return;
+				}
+				if (state.media.qc && !state.media.qc.ok && !document.getElementById('dp-eng-qc-accept').checked) {
+					alert('Nagranie ma ostrzeżenia QC. Popraw nagranie lub zaznacz akceptację ostrzeżeń QC.');
+					return;
+				}
+				show(2);
+			});
+
+			function interviewData() {
+				var fd = new FormData(document.getElementById('dp-eng-interview'));
+				fd.append('action', 'dp_engine01_triage');
+				fd.append('nonce', NONCE);
+				if (state.lat !== null && state.lon !== null) {
+					fd.append('lat', state.lat);
+					fd.append('lon', state.lon);
+				}
+				return fd;
+			}
+
+			var triageBtn = document.getElementById('dp-eng-triage');
+			triageBtn.addEventListener('click', function () {
+				var cityInp = document.getElementById('dp-eng-city');
+				if (!cityInp || !cityInp.value) {
+					alert('Wybierz miasto (wpisz min. 2 znaki i wybierz z listy).');
+					return;
+				}
+				triageBtn.disabled = true;
+				var box = document.getElementById('dp-eng-result');
+				box.innerHTML = '';
+				box.appendChild(el('p', 'dp-eng-note', 'Liczę wstępną kwalifikację…'));
+				show(3);
 				fetch(AJAX, { method: 'POST', body: interviewData(), credentials: 'same-origin' })
 					.then(function (r) {
 						return r.json().catch(function () { throw new Error('Nieprawidłowa odpowiedź serwera.'); })
@@ -1604,96 +2614,182 @@ function dp_engine01_render() {
 					})
 					.then(function () { triageBtn.disabled = false; });
 			});
-		});
 
-		document.getElementById('dp-eng-to-consent').addEventListener('click', function () {
-			if (!state.result || !(state.result.cabinets || []).length) {
-				alert('Brak gabinetów do wyboru.');
-				return;
-			}
-			show(4);
-		});
+			function renderResult(data) {
+				var box = document.getElementById('dp-eng-result');
+				var next = document.getElementById('dp-eng-to-consent');
+				var sel = document.getElementById('dp-eng-clinic');
+				box.innerHTML = '';
+				sel.innerHTML = '';
+				var t = data.triage || {};
 
-		document.getElementById('dp-eng-submit').addEventListener('click', function () {
-			var btn = this;
-			var form = document.getElementById('dp-eng-consent');
-			var phone = form.querySelector('[name="c_phone"]');
-			var cc = form.querySelector('[name="consent_contact"]');
-			var cp = form.querySelector('[name="consent_photos"]');
-			if (!phone || phone.value.replace(/\D/g, '').length < 9) {
-				alert('Podaj poprawny numer telefonu (min. 9 cyfr).');
-				return;
-			}
-			if (!cc.checked || !cp.checked) {
-				alert('Zaznacz obie zgody (kontakt oraz zdjęcia/dossier).');
-				return;
-			}
-			if (!state.slot.zeby) {
-				alert('Brak zdjęcia zębów — wróć do kroku zdjęć.');
-				return;
-			}
-			btn.disabled = true;
-			var fin = document.getElementById('dp-eng-final');
-			fin.innerHTML = '';
-			fin.appendChild(el('p', 'dp-eng-note', 'Wysyłam dossier…'));
+				if (t.red_flag) {
+					var rf = el('div', 'dp-eng-alert');
+					rf.appendChild(el('strong', '', '⚠ Objaw wymagający pilnej pomocy'));
+					rf.appendChild(el('p', '', t.emergency_text || ''));
+					var ul = el('ul', '');
+					Object.keys(t.red_flags || {}).forEach(function (k) {
+						ul.appendChild(el('li', '', k + ': ' + t.red_flags[k]));
+					});
+					rf.appendChild(ul);
+					box.appendChild(rf);
+					box.appendChild(el('p', 'dp-eng-note', 'W tej sytuacji nie tworzymy zgłoszenia do gabinetu — zgłoś się po pomoc doraźną.'));
+					box.appendChild(el('p', 'dp-eng-note', t.disclaimer || ''));
+					next.disabled = true;
+					return;
+				}
 
-			var fd = interviewData();
-			fd.set('action', 'dp_engine01_submit');
-			fd.append('session_id', state.session);
-			fd.append('clinic', form.querySelector('[name="clinic"]').value);
-			fd.append('c_name', form.querySelector('[name="c_name"]').value);
-			fd.append('c_phone', phone.value);
-			fd.append('c_email', form.querySelector('[name="c_email"]').value);
-			var hp = form.querySelector('[name="dp_hp"]');
-			fd.append('dp_hp', hp ? hp.value : '');
-			fd.append('consent_contact', cc.checked ? '1' : '');
-			fd.append('consent_photos', cp.checked ? '1' : '');
-			['zeby', 'dziasla', 'gardlo'].forEach(function (slot) {
-				if (state.slot[slot]) { fd.append('qc_' + slot, JSON.stringify(state.slot[slot].qc)); }
+				var urg = { planowa: 'Wizyta planowa', pilna: 'Wizyta pilna (w ciągu 24–48 h)' }[t.urgency] || t.urgency;
+				var head = el('div', 'dp-eng-summary');
+				head.appendChild(el('h4', '', 'Wstępna kwalifikacja: ' + (t.service_label || '')));
+				head.appendChild(el('p', '', 'Specjalista: ' + (t.specialist || '') + ' · Pilność: ' + urg));
+				if (t.price) {
+					head.appendChild(el('p', '', 'Orientacyjny koszt: ' + t.price.min + '–' + t.price.max + ' zł (widełki regionalne, do potwierdzenia w gabinecie)'));
+				}
+				if (t.procedure) {
+					head.appendChild(el('p', '', 'Orientacyjny czas fotela: ' + t.procedure.time + ' · Materiały/sprzęt: ' + t.procedure.materials));
+				}
+				if (t.summary) { head.appendChild(el('p', 'dp-eng-note', t.summary)); }
+				(t.notes || []).forEach(function (n) { head.appendChild(el('p', 'dp-eng-note', '• ' + n)); });
+				head.appendChild(el('p', 'dp-eng-note', t.disclaimer || ''));
+				box.appendChild(head);
+
+				box.appendChild(el('h4', '', 'Dopasowane gabinety' + (data.city_label ? ' — ' + data.city_label : '')));
+				if (data.notice) { box.appendChild(el('p', 'dp-eng-note', data.notice)); }
+				var list = el('div', 'dp-eng-cabs');
+				var cabs = data.cabinets || [];
+				cabs.forEach(function (c) {
+					var card = el('div', 'dp-eng-cab');
+					var a = el('a', 'dp-eng-cab-name', c.title);
+					a.href = c.url;
+					a.target = '_blank';
+					a.rel = 'noopener';
+					card.appendChild(a);
+					if (c.address) { card.appendChild(el('p', '', c.address)); }
+					var meta = [];
+					if (c.nfz) { meta.push('NFZ'); }
+					if (c.distance !== null && c.distance !== undefined) { meta.push('~' + c.distance + ' km'); }
+					if (meta.length) { card.appendChild(el('p', 'dp-eng-note', meta.join(' · '))); }
+					list.appendChild(card);
+					var opt = document.createElement('option');
+					opt.value = c.id;
+					opt.textContent = c.title + (c.address ? ' — ' + c.address : '');
+					sel.appendChild(opt);
+				});
+				box.appendChild(list);
+				next.disabled = cabs.length === 0;
+			}
+
+			document.getElementById('dp-eng-to-consent').addEventListener('click', function () {
+				if (!state.result || !(state.result.cabinets || []).length) {
+					alert('Brak gabinetów do wyboru.');
+					return;
+				}
+				show(4);
 			});
 
-			var jobs = ['zeby', 'dziasla', 'gardlo'].filter(function (s) { return !!state.slot[s]; }).map(function (slot) {
-				return fetch(state.slot[slot].dataUrl).then(function (r) { return r.blob(); }).then(function (b) {
-					fd.append('dp_photo_' + slot, b, slot + '.jpg');
+			document.getElementById('dp-eng-submit').addEventListener('click', function () {
+				var btn = this;
+				var form = document.getElementById('dp-eng-consent');
+				var phone = form.querySelector('[name="c_phone"]');
+				var cc = form.querySelector('[name="consent_contact"]');
+				var cp = form.querySelector('[name="consent_photos"]');
+				if (!phone || phone.value.replace(/\D/g, '').length < 9) {
+					alert('Podaj poprawny numer telefonu (min. 9 cyfr).');
+					return;
+				}
+				if (!cc.checked || !cp.checked) {
+					alert('Zaznacz obie zgody (kontakt oraz nagranie/dossier).');
+					return;
+				}
+				if (!state.media || !state.media.posterBlob) {
+					alert('Brak nagrania — wróć do kroku 1 i nagraj film.');
+					return;
+				}
+				btn.disabled = true;
+				var fin = document.getElementById('dp-eng-final');
+				fin.innerHTML = '';
+				fin.appendChild(el('p', 'dp-eng-note', 'Wysyłam nagranie i dossier…'));
+
+				var m = state.media;
+				var fd = interviewData();
+				fd.set('action', 'dp_engine01_submit');
+				fd.append('session_id', state.session);
+				fd.append('clinic', form.querySelector('[name="clinic"]').value);
+				fd.append('c_name', form.querySelector('[name="c_name"]').value);
+				fd.append('c_phone', phone.value);
+				fd.append('c_email', form.querySelector('[name="c_email"]').value);
+				var hp = form.querySelector('[name="dp_hp"]');
+				fd.append('dp_hp', hp ? hp.value : '');
+				fd.append('consent_contact', cc.checked ? '1' : '');
+				fd.append('consent_photos', cp.checked ? '1' : '');
+				fd.append('qc_video', JSON.stringify(m.qc));
+				fd.append('media_meta', JSON.stringify({
+					source: m.source,
+					duration: m.duration,
+					width: m.width,
+					height: m.height,
+					frames: m.frames.map(function (f) { return f.t; })
+				}));
+				var ext = m.mime.indexOf('mp4') > -1 ? 'mp4' : 'webm';
+				fd.append('dp_video', m.blob, 'video-zeby.' + ext);
+				fd.append('dp_poster', m.posterBlob, 'poster-zeby.jpg');
+				(m.frames || []).forEach(function (f, i) {
+					if (f.blob) { fd.append('dp_frame_' + i, f.blob, 'frame-' + i + '.jpg'); }
+				});
+
+				fetch(AJAX, { method: 'POST', body: fd, credentials: 'same-origin' })
+					.then(function (r) {
+						return r.json().catch(function () { throw new Error('Nieprawidłowa odpowiedź serwera.'); })
+							.then(function (j) {
+								if (!r.ok || !j.success) { throw new Error((j && j.data && j.data.message) || 'Błąd serwera.'); }
+								return j.data;
+							});
+					})
+					.then(function (data) {
+						fin.innerHTML = '';
+						var ok = el('div', 'dp-eng-ok');
+						ok.appendChild(el('strong', '', 'Dossier przekazane (nr ' + (data.ref || '') + ')'));
+						ok.appendChild(el('p', '', data.message || ''));
+						if (data.clinic && data.clinic.title) { ok.appendChild(el('p', '', 'Gabinet: ' + data.clinic.title)); }
+						if (data.retention_until) { ok.appendChild(el('p', 'dp-eng-note', 'Automatyczne usunięcie dossier po: ' + data.retention_until + '.')); }
+						fin.appendChild(ok);
+						btn.disabled = true;
+					})
+					.catch(function (e) {
+						fin.innerHTML = '';
+						fin.appendChild(el('p', 'dp-eng-err', e.message));
+						btn.disabled = false;
+					});
+			});
+
+			Array.prototype.forEach.call(root.querySelectorAll('[data-go]'), function (b) {
+				b.addEventListener('click', function () {
+					var n = parseInt(b.getAttribute('data-go'), 10);
+					if (!isNaN(n)) { show(n); }
 				});
 			});
 
-			Promise.all(jobs)
-				.then(function () { return fetch(AJAX, { method: 'POST', body: fd, credentials: 'same-origin' }); })
-				.then(function (r) {
-					return r.json().catch(function () { throw new Error('Nieprawidłowa odpowiedź serwera.'); })
-						.then(function (j) {
-							if (!r.ok || !j.success) { throw new Error((j && j.data && j.data.message) || 'Błąd serwera.'); }
-							return j.data;
-						});
-				})
-				.then(function (data) {
-					fin.innerHTML = '';
-					var ok = el('div', 'dp-eng-ok');
-					ok.appendChild(el('strong', '', 'Dossier przekazane (nr ' + (data.ref || '') + ')'));
-					ok.appendChild(el('p', '', data.message || ''));
-					if (data.clinic && data.clinic.title) { ok.appendChild(el('p', '', 'Gabinet: ' + data.clinic.title)); }
-					if (data.retention_until) { ok.appendChild(el('p', 'dp-eng-note', 'Automatyczne usunięcie dossier po: ' + data.retention_until + '.')); }
-					fin.appendChild(ok);
-					btn.disabled = true;
-				})
-				.catch(function (e) {
-					fin.innerHTML = '';
-					fin.appendChild(el('p', 'dp-eng-err', e.message));
-					btn.disabled = false;
-				});
-		});
 
 
 
-	})();
-	</script>
 
 
 
+
+		})();
+		</script>
+
+
+
+
+	</div>
 </div>
 	<?php
 	return ob_get_clean();
 }
+
+
+
 
 
