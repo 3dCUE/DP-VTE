@@ -212,6 +212,32 @@ function dp_register_manage_security_hooks() {
 			$changes_meta['specjalizacje'] = $saved_specs;
 		}
 
+		// E2: deklarowane zabiegi / sprzęt / czas do pierwszej wizyty (dla silnika doboru gabinetu)
+		if ( isset( $_POST['dp_declared_submitted'] ) ) {
+			$raw_decl = ( isset( $_POST['dp_services_declared'] ) && is_array( $_POST['dp_services_declared'] ) ) ? wp_unslash( $_POST['dp_services_declared'] ) : array();
+			$decl     = array();
+			foreach ( $raw_decl as $ds ) {
+				$ds = sanitize_key( $ds );
+				if ( $ds !== '' && preg_match( '/^[a-z0-9_]{2,40}$/', $ds ) && ! in_array( $ds, $decl, true ) ) {
+					$decl[] = $ds;
+				}
+			}
+			$changes_meta['dp_services_declared'] = array_slice( $decl, 0, 25 );
+
+			$raw_eq = ( isset( $_POST['dp_equipment'] ) && is_array( $_POST['dp_equipment'] ) ) ? wp_unslash( $_POST['dp_equipment'] ) : array();
+			$eq     = array();
+			foreach ( $raw_eq as $ee ) {
+				$ee = sanitize_key( $ee );
+				if ( in_array( $ee, array( 'cbct', 'rtg', 'mikroskop', 'lampa', 'skaler', 'sedacja' ), true ) && ! in_array( $ee, $eq, true ) ) {
+					$eq[] = $ee;
+				}
+			}
+			$changes_meta['dp_equipment'] = $eq;
+
+			$days = isset( $_POST['dp_slot_days'] ) ? (int) $_POST['dp_slot_days'] : 0;
+			$changes_meta['dp_slot_days'] = max( 0, min( 60, $days ) );
+		}
+
 		// Widełki cenowe za zabiegi (JSON) — aktualizujemy tylko gdy przesłano dp_prices
 		if ( isset( $_POST['dp_prices'] ) && is_array( $_POST['dp_prices'] ) ) {
 			$raw_prices = wp_unslash( $_POST['dp_prices'] );

@@ -1,6 +1,6 @@
 <?php
 /**
- * DP-ENGINE-01: Silnik wstępnej kwalifikacji stomatologicznej DentPilot.pl (E1, v0.2.1)
+ * DP-ENGINE-01: Silnik wstępnej kwalifikacji stomatologicznej DentPilot.pl (E1, v0.3)
  *
  * Zakres E1 (wg docs/engine-spec.md, trial R&D — BEZ LLM):
  *  1) nagranie wideo (8–10 s) z aparatu telefonu: MediaRecorder (przednia/tylna kamera, latarka,
@@ -14,16 +14,19 @@
  *
  *  v0.2.1: mp4-first w MediaRecorder (video/mp4 z codecami), komunikat przy zbyt dużym POST,
  *          diagnostyka w adminie (limity PHP + wykrywanie ffmpeg), filtr limitu zgłoszeń.
+ *  v0.3 (E2): powiadomienie e-mail do gabinetu (krótkie — bez danych medycznych, tylko link do panelu),
+ *          ffmpeg (jeśli jest): WebM→MP4 + czyszczenie metadanych, link do panelu w adminie,
+ *          preferencja usług deklarowanych przez właściciela w routingu gabinetów.
  *
  * Shortcode: [dentpilot_analiza_ai]
- * Status docelowy: ACTIVE (wgrany w WPCode 2026-12-28, v0.2.1 do podmiany)
+ * Status docelowy: ACTIVE (wgrany w WPCode 2026-12-28, v0.3 do podmiany)
  */
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
 if ( ! defined( 'DP_ENGINE01_VERSION' ) ) {
-	define( 'DP_ENGINE01_VERSION', '0.2.1' );
+	define( 'DP_ENGINE01_VERSION', '0.3' );
 }
 
 /* -------------------------------------------------------------------------
@@ -154,6 +157,7 @@ function dp_engine01_admin_cols( $cols ) {
 		'dp_service'   => 'Wstępna kwalifikacja',
 		'dp_urgency'   => 'Pilność',
 		'dp_retention' => 'Retencja do',
+		'dp_link'      => 'Panel gabinetu',
 	);
 }
 
@@ -167,6 +171,11 @@ function dp_engine01_admin_col( $col, $post_id ) {
 		echo esc_html( (string) get_post_meta( $post_id, 'dp_urgency', true ) );
 	} elseif ( $col === 'dp_retention' ) {
 		echo esc_html( (string) get_post_meta( $post_id, 'dp_retention_until', true ) );
+	} elseif ( $col === 'dp_link' ) {
+		$tok = (string) get_post_meta( $post_id, 'dp_dossier_token', true );
+		if ( $tok !== '' ) {
+			echo '<a href="' . esc_url( dp_engine01_panel_url( $post_id, $tok ) ) . '" target="_blank" rel="noopener">Otwórz panel</a>';
+		}
 	}
 }
 
@@ -222,6 +231,125 @@ function dp_engine01_ini_bytes( $val ) {
 		return $num * 1024;
 	}
 	return (int) $val;
+}
+
+/* E2: link do panelu gabinetu (strona /panel-gabinetu/ z shortcodem [dentpilot_panel_gabinetu]) */
+function dp_engine01_panel_url( $lead_id, $token ) {
+	$base = apply_filters( 'dp_engine01_panel_base_url', home_url( '/panel-gabinetu/' ) );
+	return add_query_arg(
+		array(
+			'lead' => (int) $lead_id,
+			't'    => rawurlencode( (string) $token ),
+		),
+		$base
+	);
+}
+
+/* E2: powiadomienie e-mail do gabinetu — krótkie, BEZ danych medycznych i mediów (tylko link do panelu) */
+function dp_engine01_notify_clinic( $lead_id, $force = false ) {
+	$lead_id = (int) $lead_id;
+	if ( ! $lead_id || get_post_type( $lead_id ) !== 'dp_lead' ) {
+		return false;
+	}
+	if ( ! $force && (string) get_post_meta( $lead_id, 'dp_notify_sent', true ) === '1' ) {
+		return true;
+	}
+	$token    = (string) get_post_meta( $lead_id, 'dp_dossier_token', true );
+	$clinic   = (int) get_post_meta( $lead_id, 'dp_clinic_id', true );
+	$city     = (string) get_post_meta( $lead_id, 'dp_city', true );
+	$phone    = (string) get_post_meta( $lead_id, 'dp_contact_phone', true );
+	$name     = (string) get_post_meta( $lead_id, 'dp_contact_name', true );
+	$until    = (string) get_post_meta( $lead_id, 'dp_retention_until', true );
+	$to       = '';
+	$fallback = false;
+	if ( $clinic ) {
+		$to = sanitize_email( (string) get_post_meta( $clinic, 'owner_email', true ) );
+		if ( ! is_email( $to ) ) {
+			$cpost = get_post( $clinic );
+			if ( $cpost ) {
+				$to = sanitize_email( dp_engine01_extract( $cpost->post_content, array( 'Email', 'E-mail' ) ) );
+			}
+		}
+	}
+	if ( ! is_email( $to ) ) {
+		$to       = sanitize_email( (string) get_option( 'admin_email' ) );
+		$fallback = true;
+	}
+	if ( ! is_email( $to ) ) {
+		return false;
+	}
+	$link    = $token !== '' ? dp_engine01_panel_url( $lead_id, $token ) : '';
+	$subject = ( $fallback ? '[DentPilot — brak e-maila gabinetu] ' : '[DentPilot] ' ) . 'Nowe zgłoszenie pacjenta' . ( $city !== '' ? ' — ' . $city : '' );
+	$lines   = array(
+		'Dzień dobry,',
+		'',
+		'W DentPilot.pl pojawiło się nowe zgłoszenie pacjenta' . ( $city !== '' ? ' (miasto: ' . $city . ')' : '' ) . ' z krótkim nagraniem wideo i wywiadem.',
+		'',
+		'Pacjent: ' . ( $name !== '' ? $name : 'nie podano imienia' ),
+		'Telefon: ' . $phone,
+		'Dane dostępne do: ' . ( $until !== '' ? $until : '—' ),
+		'',
+		'Pełne dossier (nagranie do zatrzymywania klatek, wywiad, wstępna kwalifikacja) jest w panelu:',
+		$link,
+		'',
+		'Link jest poufny — nie przekazuj go osobom trzecim.',
+		'To wstępna informacja — nie diagnoza ani porada medyczna. Decyzję podejmuje lekarz po badaniu.',
+		'',
+		'— DentPilot.pl (narzędzie w fazie testów R&D)',
+	);
+	$sent = wp_mail( $to, $subject, implode( "\n", $lines ) );
+	update_post_meta( $lead_id, 'dp_notify_sent', $sent ? '1' : '0' );
+	update_post_meta( $lead_id, 'dp_notify_to', $to );
+	update_post_meta( $lead_id, 'dp_notify_at', current_time( 'mysql' ) );
+	if ( $fallback ) {
+		update_post_meta( $lead_id, 'dp_notify_fallback', '1' );
+	}
+	return (bool) $sent;
+}
+
+/* E2: ffmpeg (jeśli jest) — WebM→MP4 (odtwarzanie na iPhonie) i czyszczenie metadanych */
+function dp_engine01_postprocess_video( $dir, $video ) {
+	$video['transcoded'] = false;
+	$ff                  = dp_engine01_ffmpeg_path();
+	if ( $ff === '' || empty( $video['file'] ) ) {
+		return $video;
+	}
+	$in = trailingslashit( $dir ) . basename( (string) $video['file'] );
+	if ( ! is_file( $in ) ) {
+		return $video;
+	}
+	$out = '';
+	if ( isset( $video['mime'] ) && $video['mime'] === 'video/webm' ) {
+		$out = trailingslashit( $dir ) . 'video-zeby.mp4';
+		$cmd = escapeshellarg( $ff ) . ' -y -loglevel error -i ' . escapeshellarg( $in ) . ' -c:v libx264 -preset veryfast -crf 28 -pix_fmt yuv420p -movflags +faststart -an -map_metadata -1 ' . escapeshellarg( $out );
+		$ret = 1;
+		$log = array();
+		@exec( $cmd . ' 2>&1', $log, $ret );
+		if ( 0 === (int) $ret && is_file( $out ) && filesize( $out ) > 10240 ) {
+			@unlink( $in );
+			@chmod( $out, 0600 );
+			$video['file']       = basename( $out );
+			$video['mime']       = 'video/mp4';
+			$video['bytes']      = (int) filesize( $out );
+			$video['transcoded'] = true;
+		}
+		return $video;
+	}
+	$out = trailingslashit( $dir ) . 'video-clean.mp4';
+	$cmd = escapeshellarg( $ff ) . ' -y -loglevel error -i ' . escapeshellarg( $in ) . ' -c copy -map_metadata -1 -movflags +faststart ' . escapeshellarg( $out );
+	$ret = 1;
+	$log = array();
+	@exec( $cmd . ' 2>&1', $log, $ret );
+	if ( 0 === (int) $ret && is_file( $out ) && filesize( $out ) > 10240 ) {
+		@unlink( $in );
+		@rename( $out, $in );
+		@chmod( $in, 0600 );
+		$video['bytes'] = (int) filesize( $in );
+	}
+	if ( is_file( $out ) ) {
+		@unlink( $out );
+	}
+	return $video;
 }
 
 /* -------------------------------------------------------------------------
@@ -620,6 +748,11 @@ function dp_engine01_placowka_info( $id, $lat = null, $lon = null ) {
 	$services = dp_engine01_canonical_services( $spec_raw );
 	if ( empty( $services ) ) {
 		$services = array( 'zachowawcza' );
+	}
+	/* E2: deklarowane przez właściciela zabiegi mają pierwszeństwo nad domysłami z RPWDL */
+	$declared = dp_engine01_canonical_services( get_post_meta( $id, 'dp_services_declared', true ) );
+	if ( ! empty( $declared ) ) {
+		$services = $declared;
 	}
 	$glat = (float) get_post_meta( $id, 'szerokosc_geo', true );
 	$glon = (float) get_post_meta( $id, 'dlugosc_geo', true );
@@ -1061,6 +1194,7 @@ function dp_engine01_ajax_submit() {
 		dp_engine01_rm_dir( $paths['dir'] );
 		wp_send_json_error( array( 'message' => $video->get_error_message() ), 400 );
 	}
+	$video = dp_engine01_postprocess_video( $paths['dir'], $video );
 
 	if ( empty( $_FILES['dp_poster'] ) || ! isset( $_FILES['dp_poster']['error'] ) || (int) $_FILES['dp_poster']['error'] === UPLOAD_ERR_NO_FILE ) {
 		dp_engine01_rm_dir( $paths['dir'] );
@@ -1143,6 +1277,7 @@ function dp_engine01_ajax_submit() {
 		'height'     => $height,
 		'poster'     => $poster['file'],
 		'frames'     => array_values( $frames ),
+		'transcoded' => ! empty( $video['transcoded'] ),
 		'qc'         => $qc,
 	);
 
@@ -1210,6 +1345,11 @@ function dp_engine01_ajax_submit() {
 	update_post_meta( $lead_id, 'dp_consent_media_at', $now );
 	update_post_meta( $lead_id, 'dp_retention_until', $until );
 	update_post_meta( $lead_id, 'dp_ip_hash', wp_hash( dp_engine01_client_ip() ) );
+
+	/* E2: powiadomienie e-mail (krótkie + link do panelu; brak SMTP nie blokuje zapisu dossier) */
+	if ( apply_filters( 'dp_engine01_notify', true, $lead_id ) ) {
+		dp_engine01_notify_clinic( $lead_id );
+	}
 
 	wp_send_json_success(
 		array(

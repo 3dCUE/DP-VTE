@@ -121,6 +121,10 @@ function dp_admin_claims_handle_action() {
 		'do_22',
 		'specjalizacje',
 		'cennik_widelki',
+		/* E2 */
+		'dp_services_declared',
+		'dp_equipment',
+		'dp_slot_days',
 	);
 
 	if ( $op === 'approve' ) {

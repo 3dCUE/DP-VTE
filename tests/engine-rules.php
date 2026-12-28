@@ -27,6 +27,33 @@ function remove_accents( $s ) {
 	$map = array( 'ą' => 'a', 'ć' => 'c', 'ę' => 'e', 'ł' => 'l', 'ń' => 'n', 'ó' => 'o', 'ś' => 's', 'ź' => 'z', 'ż' => 'z', 'Ą' => 'A', 'Ć' => 'C', 'Ę' => 'E', 'Ł' => 'L', 'Ń' => 'N', 'Ó' => 'O', 'Ś' => 'S', 'Ź' => 'Z', 'Ż' => 'Z' );
 	return strtr( (string) $s, $map );
 }
+/* Stubs dla E2 (powiadomienie e-mail / link do panelu) */
+function get_post_type( $id = 0 ) { return (int) $id === 99 ? 'dp_lead' : 'post'; }
+function get_post( $id = 0 ) { return null; }
+function is_email( $e ) { return (bool) filter_var( (string) $e, FILTER_VALIDATE_EMAIL ); }
+function get_option( $k ) { return 'admin_email' === $k ? 'admin@dentpilot.test' : ''; }
+function home_url( $p = '' ) { return 'https://dentpilot.pl' . $p; }
+function admin_url( $p = '' ) { return 'https://dentpilot.pl/wp-admin/' . ltrim( (string) $p, '/' ); }
+function add_query_arg( $args, $url = '' ) {
+	$sep   = strpos( (string) $url, '?' ) === false ? '?' : '&';
+	$parts = array();
+	foreach ( (array) $args as $k => $v ) {
+		$parts[] = $k . '=' . $v;
+	}
+	return $url . $sep . implode( '&', $parts );
+}
+function current_time( $t = 'mysql' ) { return '2026-12-28 20:00:00'; }
+function wp_mail( $to, $subject, $message, $headers = '' ) {
+	$GLOBALS['dp_mail'] = array( 'to' => $to, 'subject' => $subject, 'message' => $message );
+	return true;
+}
+function get_post_meta( $id, $key = '', $single = false ) {
+	return isset( $GLOBALS['dp_meta'][ $key ] ) ? $GLOBALS['dp_meta'][ $key ] : '';
+}
+function update_post_meta( $id, $key, $value ) {
+	$GLOBALS['dp_meta'][ $key ] = $value;
+	return true;
+}
 
 require __DIR__ . '/../snippets/dp-engine-01.php';
 
@@ -43,7 +70,7 @@ function ok( $cond, $label ) {
 }
 
 /* 0. Sanity: wersja */
-ok( '0.2.1' === DP_ENGINE01_VERSION, 'wersja 0.2.1' );
+ok( '0.3' === DP_ENGINE01_VERSION, 'wersja 0.3' );
 
 /* 1. Red flagi */
 $rf = dp_engine01_evaluate(
@@ -161,6 +188,38 @@ ok( 'brak' === $in['trauma'], 'read_interview zly enum → brak' );
 ok( true === $in['nfz'], 'read_interview nfz bool' );
 ok( 'warszawa' === $in['city'], 'read_interview city slug' );
 ok( 500 === mb_strlen( $in['description'], 'UTF-8' ), 'read_interview przyciecie opisu do 500' );
+
+/* 6. E2: link do panelu + powiadomienie e-mail (krótkie, bez danych medycznych) */
+ok( 'https://dentpilot.pl/panel-gabinetu/?lead=99&t=TOKEN123' === dp_engine01_panel_url( 99, 'TOKEN123' ), 'panel_url' );
+$GLOBALS['dp_meta'] = array(
+	'dp_dossier_token'   => 'TOKEN123',
+	'dp_clinic_id'       => 123,
+	'dp_city'            => 'Warszawa',
+	'dp_contact_phone'   => '600 100 200',
+	'dp_contact_name'    => 'Jan Testowy',
+	'dp_retention_until' => '2027-01-27 20:00:00',
+	'owner_email'        => 'gabinet@example.test',
+);
+$GLOBALS['dp_mail'] = null;
+ok( true === dp_engine01_notify_clinic( 99 ), 'notify_clinic wyslane' );
+ok( 'gabinet@example.test' === $GLOBALS['dp_mail']['to'], 'notify → owner_email gabinetu' );
+ok( false !== strpos( $GLOBALS['dp_mail']['subject'], 'Warszawa' ), 'notify subject z miastem' );
+ok( false !== strpos( $GLOBALS['dp_mail']['message'], 'https://dentpilot.pl/panel-gabinetu/?lead=99&t=TOKEN123' ), 'notify link do panelu' );
+ok( false !== strpos( $GLOBALS['dp_mail']['message'], '600 100 200' ), 'notify telefon pacjenta' );
+ok( false === strpos( $GLOBALS['dp_mail']['message'], 'zachowawcza' ), 'notify bez uslugi medycznej' );
+ok( false === strpos( $GLOBALS['dp_mail']['message'], 'RF-' ), 'notify bez red flag' );
+ok( false === strpos( $GLOBALS['dp_mail']['message'], 'bol_zeba' ), 'notify bez objawu' );
+ok( '1' === $GLOBALS['dp_meta']['dp_notify_sent'], 'notify zapis dp_notify_sent' );
+/* Drugi call bez force nie wysyła ponownie (dp_notify_sent=1) */
+$GLOBALS['dp_mail'] = null;
+ok( true === dp_engine01_notify_clinic( 99 ), 'notify idempotentne' );
+ok( null === $GLOBALS['dp_mail'], 'notify nie wysyla drugi raz' );
+/* Brak owner_email → fallback do admin_email */
+unset( $GLOBALS['dp_meta']['owner_email'] );
+$GLOBALS['dp_meta']['dp_notify_sent'] = '0';
+ok( true === dp_engine01_notify_clinic( 99 ), 'notify fallback' );
+ok( 'admin@dentpilot.test' === $GLOBALS['dp_mail']['to'], 'notify fallback → admin' );
+ok( false !== strpos( $GLOBALS['dp_mail']['subject'], 'brak e-maila gabinetu' ), 'notify fallback subject' );
 
 echo 'Testy DP-ENGINE-01 (reguly PHP): pass=' . $pass . ' fail=' . $fail . "\n";
 exit( $fail > 0 ? 1 : 0 );

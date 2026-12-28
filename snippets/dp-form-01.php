@@ -454,6 +454,43 @@ if ( ! function_exists( 'dp_form01_render' ) ) {
 		}
 		$out .= '</div>';
 
+		$out .= '<h4>Deklarowane zabiegi (dla silnika doboru gabinetu)</h4>';
+		$out .= '<input type="hidden" name="dp_declared_submitted" value="1">';
+		$decl_map = array(
+			'zachowawcza'             => 'Stomatologia zachowawcza',
+			'endodoncja'              => 'Endodoncja (leczenie kanałowe)',
+			'chirurgia'               => 'Chirurgia stomatologiczna',
+			'periodontologia'         => 'Periodontologia',
+			'higienizacja'            => 'Higienizacja i profilaktyka',
+			'implantologia'           => 'Implantologia',
+			'protetyka'               => 'Protetyka',
+			'ortodoncja'              => 'Ortodoncja',
+			'estetyczna'              => 'Stomatologia estetyczna',
+			'stomatologia_dzieciecka' => 'Stomatologia dziecięca',
+			'diagnostyka_rtg_cbct'    => 'RTG / CBCT',
+		);
+		$decl_now = get_post_meta( $post_id, 'dp_services_declared', true );
+		$decl_now = is_array( $decl_now ) ? $decl_now : array();
+		$out     .= '<div class="dp-form01-checks">';
+		foreach ( $decl_map as $dk => $dl ) {
+			$out .= '<label><input type="checkbox" name="dp_services_declared[]" value="' . esc_attr( $dk ) . '"' . ( in_array( $dk, $decl_now, true ) ? ' checked' : '' ) . '> ' . esc_html( $dl ) . '</label>';
+		}
+		$out    .= '</div>';
+		$eq_map  = array( 'cbct' => 'CBCT / tomograf', 'rtg' => 'RTG na miejscu', 'mikroskop' => 'Mikroskop', 'lampa' => 'Lampa / oświetlenie', 'skaler' => 'Skaler ultradźwiękowy', 'sedacja' => 'Sedacja / znieczulenie' );
+		$eq_now  = get_post_meta( $post_id, 'dp_equipment', true );
+		$eq_now  = is_array( $eq_now ) ? $eq_now : array();
+		$out    .= '<div class="dp-form01-checks">';
+		foreach ( $eq_map as $ek => $el ) {
+			$out .= '<label><input type="checkbox" name="dp_equipment[]" value="' . esc_attr( $ek ) . '"' . ( in_array( $ek, $eq_now, true ) ? ' checked' : '' ) . '> ' . esc_html( $el ) . '</label>';
+		}
+		$out     .= '</div>';
+		$days_now = (int) get_post_meta( $post_id, 'dp_slot_days', true );
+		$out     .= '<label>Najbliższy wolny termin (deklaracja)</label><select name="dp_slot_days">';
+		foreach ( array( 0 => '— nie podano —', 1 => 'w ciągu 1 dnia', 3 => 'w ciągu 3 dni', 7 => 'w ciągu tygodnia', 14 => 'w ciągu 2 tygodni', 30 => 'w ciągu miesiąca' ) as $dv => $dl2 ) {
+			$out .= '<option value="' . esc_attr( (string) $dv ) . '"' . selected( $days_now, $dv, false ) . '>' . esc_html( $dl2 ) . '</option>';
+		}
+		$out .= '</select>';
+
 		$out .= '<h4>Widełki cenowe (opcjonalnie, PLN)</h4>';
 		$out .= '<div class="dp-form01-prices">';
 		$pi = 0;

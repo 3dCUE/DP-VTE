@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+// Testy statyczne E2: panel gabinetu (DP-PANEL-01), PWA (DP-PWA-01), rozszerzenie formularza (DP-FORM-01/DP-SEC-01)
+// i whitelista meta w DP-ADMIN-CLAIMS.
+function read(rel) {
+  return fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
+}
+function must(src, needle, label) {
+  assert.ok(src.includes(needle), 'Brak: ' + (label || needle));
+}
+function forbidden(src, needle, label) {
+  assert.ok(!src.includes(needle), 'Nie powinno być: ' + (label || needle));
+}
+
+/* --- DP-PANEL-01 --- */
+{
+  const p = read('../snippets/dp-panel-01.php');
+  assert.ok(p.startsWith('<?php'));
+  [
+    "add_shortcode( 'dentpilot_panel_gabinetu'",
+    'dp_panel01_token_ok',
+    'hash_equals',
+    'dp_panel01_noindex',
+    'dp_panel01_handle_post',
+    'set_status',
+    'dp_status',
+    'umowione',
+    'dp_engine01_notify_clinic',
+    'tel:',
+    "m( 'json' )",
+    "m( 'report' )",
+    "m( 'video' )",
+    "m( 'poster' )",
+    'dp-frames',
+    'dp_panel_nonce',
+    'wp_verify_nonce',
+  ].forEach((s) => must(p, s));
+  forbidden(p, 'dp_photo_', 'brak starych pól zdjęć');
+}
+
+/* --- DP-PWA-01 --- */
+{
+  const w = read('../snippets/dp-pwa-01.php');
+  assert.ok(w.startsWith('<?php'));
+  [
+    'manifest.webmanifest',
+    'application/manifest+json',
+    '/sw.js',
+    'Service-Worker-Allowed: /',
+    'dp-icon.svg',
+    'serviceWorker.register',
+    'display',
+    'standalone',
+    'theme_color',
+    'dp-pwa-',
+    'caches.open',
+    'fetch',
+  ].forEach((s) => must(w, s));
+  forbidden(w, 'addAll([START,ICON]) ??', 'brak placeholderów');
+}
+
+/* --- DP-FORM-01 (rozszerzenie E2) --- */
+{
+  const f = read('../snippets/dp-form-01.php');
+  ['dp_declared_submitted', 'dp_services_declared[]', 'dp_equipment[]', 'dp_slot_days', 'CBCT / tomograf', 'Najbliższy wolny termin'].forEach((s) => must(f, s));
+}
+
+/* --- DP-SEC-01 (zapis nowych pól) --- */
+{
+  const s = read('../snippets/dp-sec-01.php');
+  ['dp_declared_submitted', 'dp_services_declared', 'dp_equipment', 'dp_slot_days', 'cbct', 'mikroskop'].forEach((x) => must(s, x));
+}
+
+/* --- DP-ADMIN-CLAIMS (whitelista meta) --- */
+{
+  const a = read('../snippets/dp-admin-claims.php');
+  ["'dp_services_declared'", "'dp_equipment'", "'dp_slot_days'"].forEach((x) => must(a, x));
+}
+
+console.log('Testy E2 (panel, PWA, formularz, whitelista meta) przeszły pomyślnie.');
