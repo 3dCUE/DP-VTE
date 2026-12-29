@@ -16,7 +16,7 @@ function forbidden(needle, label) {
 }
 
 // Wersja i shortcode
-must("'0.4'", 'wersja 0.4');
+must("'0.5'", 'wersja 0.5');
 must("add_shortcode( 'dentpilot_analiza_ai'");
 must("id=\"dp-eng-open\"");
 
@@ -25,11 +25,20 @@ must("id=\"dp-eng-open\"");
 must('danych medycznych');
 
 // v0.4 (E2.1): wywiad przed nagraniem, scenariusze per objaw, walidacja, tylna kamera,
-// kaskada + strona statusu, ranking/sort, Google w modalu, bez klatek
-['dp_engine01_scenario_id', 'dp_engine01_escalation_minutes', 'dp_engine01_dedupe_key', 'dp_patient_token', 'dp_queue_index', 'dp_timeout_at', 'dp_escalation_ready', 'dp_engine01_escalation_cron', 'status_url', 'SCENARIOS', 'scenarioFor', 'facingMode', "exact: 'environment'", '6000000', 'watchMetrics', 'dp-eng-sort', 'dp-eng-gmodal', 'google.com/maps', 'output=embed', 'dp-eng-validation', 'selfChecks'].forEach((s) => must(s));
+// kaskada + strona statusu, ranking/sort, bez klatek
+['dp_engine01_scenario_id', 'dp_engine01_escalation_minutes', 'dp_engine01_dedupe_key', 'dp_patient_token', 'dp_queue_index', 'dp_timeout_at', 'dp_escalation_ready', 'dp_engine01_escalation_cron', 'status_url', 'SCENARIOS', 'scenarioFor', 'facingMode', "exact: 'environment'", 'watchMetrics', 'google.com/maps', 'dp-eng-validation', 'selfChecks'].forEach((s) => must(s));
 forbidden('dp_frame_', 'klatki usunięte w v0.4');
 forbidden('CUES_FRONT', 'stare cue-y liniowe');
 forbidden('dp-eng-cam-flip', 'brak przełącznika kamery (tylna na stałe)');
+
+// v0.5: handoff wywiadu na telefon (transient 15 min), sortowanie po stronie serwera (chipy),
+// link do opinii Google zamiast iframe, metryki na żywo (160×90 + wskaźniki), zoom, 8 Mbps
+['dp_engine01_handoff_set', 'dp_engine01_handoff_get', 'dp_eng01_ho_', 'saveHandoff', 'fetchHandoff', 'applyHandoff', 'refetchCabinets', 'dp-eng-sort-chips', 'dp-sort-chip', 'data-sort=\"nfz\"', "sanitize_key( wp_unslash( $_POST['sort'] ) )", 'dp_engine01_title_number_key', 'google.com/maps/search/?api=1&query=', 'dp-eng-ind-light', 'dp-eng-ind-sharp', 'dp-eng-ind-frame', 'SW = 160', '8000000', 'caps.zoom', 'setInd'].forEach((s) => must(s));
+forbidden('dp-eng-gmodal', 'modal Google usunięty w v0.5');
+forbidden('output=embed', 'iframe Google usunięty w v0.5');
+forbidden('<iframe', 'brak iframe w snippecie');
+forbidden('6000000', 'bitrate podniesiony do 8 Mbps');
+forbidden('id=\"dp-eng-sort\"', 'select sortowania zastąpiony chipami');
 
 // Overlay (czyste okno badania)
 ['id="dp-eng"', 'id="dp-eng-close"', 'dp-eng-lock', 'aria-label="Zamknij badanie"'].forEach((s) => must(s));

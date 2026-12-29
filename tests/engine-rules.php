@@ -70,7 +70,7 @@ function ok( $cond, $label ) {
 }
 
 /* 0. Sanity: wersja */
-ok( '0.4' === DP_ENGINE01_VERSION, 'wersja 0.4' );
+ok( '0.5' === DP_ENGINE01_VERSION, 'wersja 0.5' );
 
 /* 1. Red flagi */
 $rf = dp_engine01_evaluate(
@@ -233,8 +233,15 @@ ok( 15 === dp_engine01_escalation_minutes( 'planowa', 12 ), 'timeout planowa dzi
 ok( 15 === dp_engine01_escalation_minutes( 'planowa', 8 ), 'timeout planowa 8:00 = 15 min' );
 ok( 60 === dp_engine01_escalation_minutes( 'planowa', 3 ), 'timeout planowa noc = 60 min' );
 ok( 60 === dp_engine01_escalation_minutes( 'planowa', 22 ), 'timeout planowa 22:00 = 60 min' );
-ok( 'klinika x|ul. testowa 1' === dp_engine01_dedupe_key( array( 'title' => 'Klinika X', 'address' => 'ul. Testowa 1' ) ), 'dedupe key normalizacja' );
+ok( 'klinika x|testowa 1' === dp_engine01_dedupe_key( array( 'title' => 'Klinika X', 'address' => 'ul. Testowa 1' ) ), 'dedupe key normalizacja (bez prefiksu ul.)' );
 ok( dp_engine01_dedupe_key( array( 'title' => 'Klinika X', 'address' => 'ul. Testowa 1' ) ) === dp_engine01_dedupe_key( array( 'title' => 'klinika x', 'address' => 'ul. testowa 1' ) ), 'dedupe key identyczny' );
+/* v0.5: dedupe odporny na prefiksy, lok., część po przecinku */
+ok( dp_engine01_dedupe_key( array( 'title' => 'Klinika X', 'address' => 'ul. Testowa 1' ) ) === dp_engine01_dedupe_key( array( 'title' => 'Klinika X', 'address' => 'Al. Testowa 1, 00-001 Warszawa' ) ), 'dedupe: ul. == Al. bez miasta' );
+ok( dp_engine01_dedupe_key( array( 'title' => 'Klinika X', 'address' => 'ul. Testowa 1 lok. 5' ) ) === dp_engine01_dedupe_key( array( 'title' => 'Klinika X', 'address' => 'Testowa 1 m. 12' ) ), 'dedupe: lok./m. pomijane' );
+ok( dp_engine01_dedupe_key( array( 'title' => 'Klinika X', 'address' => 'Os. Słoneczne 3/4' ) ) === 'klinika x|sloneczne 3/4', 'dedupe: prefiks os. i numer z lokalem' );
+ok( 'klinika x|1' === dp_engine01_title_number_key( array( 'title' => 'Klinika X', 'address' => 'ul. Testowa 1, 00-001 Warszawa' ) ), 'title_number_key tytul+numer' );
+ok( '' === dp_engine01_title_number_key( array( 'title' => '', 'address' => 'ul. Testowa 1' ) ), 'title_number_key bez tytulu → pusty' );
+ok( '' === dp_engine01_title_number_key( array( 'title' => 'Klinika X', 'address' => 'brak numeru' ) ), 'title_number_key bez numeru → pusty' );
 
 echo 'Testy DP-ENGINE-01 (reguly PHP): pass=' . $pass . ' fail=' . $fail . "\n";
 exit( $fail > 0 ? 1 : 0 );

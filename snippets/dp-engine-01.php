@@ -32,7 +32,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 if ( ! defined( 'DP_ENGINE01_VERSION' ) ) {
-	define( 'DP_ENGINE01_VERSION', '0.4' );
+	define( 'DP_ENGINE01_VERSION', '0.5' );
 }
 
 /* -------------------------------------------------------------------------
@@ -331,11 +331,30 @@ function dp_engine01_escalation_minutes( $urgency, $hour = null ) {
 	return ( $hour >= 8 && $hour < 20 ) ? 15 : 60;
 }
 
-/* v0.4: klucz deduplikacji gabinetów (znormalizowany tytuł + adres) */
+/* v0.5: klucz deduplikacji gabinetów — tytuł + znormalizowany adres (bez prefiksów ul./al./os., bez lok./m., część przed pierwszym przecinkiem) */
 function dp_engine01_dedupe_key( $info ) {
+	$t     = isset( $info['title'] ) ? dp_engine01_norm( $info['title'] ) : '';
+	$a     = isset( $info['address'] ) ? dp_engine01_norm( $info['address'] ) : '';
+	$parts = explode( ',', $a );
+	$a     = isset( $parts[0] ) ? $parts[0] : $a;
+	$a     = preg_replace( '/^(ul\.?|al\.?|os\.?|aleja|ulica|pl\.?|plac|rondo|skwer)\s+/u', '', $a );
+	$a     = preg_replace( '/\b(lok\.?|lokal|m\.)\s*[0-9a-z\/]+/u', ' ', $a );
+	$a     = preg_replace( '/[^a-z0-9\/]+/', ' ', $a );
+	$a     = preg_replace( '/\s+/', ' ', trim( $a ) );
+	return $t . '|' . $a;
+}
+
+/* v0.5: drugi klucz deduplikacji — tytuł + numer budynku (łapie duplikaty z różnym zapisem adresu) */
+function dp_engine01_title_number_key( $info ) {
 	$t = isset( $info['title'] ) ? dp_engine01_norm( $info['title'] ) : '';
 	$a = isset( $info['address'] ) ? dp_engine01_norm( $info['address'] ) : '';
-	return $t . '|' . $a;
+	if ( $t === '' ) {
+		return '';
+	}
+	if ( preg_match( '/\b(\d+[a-z]?)\b/', $a, $m ) ) {
+		return $t . '|' . $m[1];
+	}
+	return '';
 }
 
 /* E2: powiadomienie e-mail do gabinetu — krótkie, BEZ danych medycznych i mediów (tylko link do panelu) */
@@ -871,8 +890,8 @@ function dp_engine01_placowka_info( $id, $lat = null, $lon = null ) {
 	);
 }
 
-function dp_engine01_find_cabinets( $city, $service_keys, $want_nfz = false, $lat = null, $lon = null, $limit = 3 ) {
-	$out       = array( 'cabinets' => array(), 'city_label' => '', 'notice' => '', 'fallback' => false );
+function dp_engine01_find_cabinets( $city, $service_keys, $want_nfz = false, $lat = null, $lon = null, $limit = 3, $sort = 'best' ) {
+	$out       = array( 'cabinets' => array(), 'city_label' => '', 'notice' => '', 'fallback' => false, 'sort' => 'best' );
 	$city_slug = sanitize_title( (string) $city );
 	if ( $city_slug === '' ) {
 		$out['notice'] = 'Wybierz miasto, aby dopasować gabinety.';
@@ -950,14 +969,94 @@ function dp_engine01_find_cabinets( $city, $service_keys, $want_nfz = false, $la
 	$seen_keys = array();
 	$deduped   = array();
 	foreach ( $scored as $row ) {
-		$k = dp_engine01_dedupe_key( $row['info'] );
-		if ( isset( $seen_keys[ $k ] ) ) {
+		$k1 = dp_engine01_dedupe_key( $row['info'] );
+		$k2 = dp_engine01_title_number_key( $row['info'] );
+		if ( isset( $seen_keys[ $k1 ] ) || ( $k2 !== '' && isset( $seen_keys[ $k2 ] ) ) ) {
 			continue;
 		}
-		$seen_keys[ $k ] = true;
-		$deduped[]       = $row;
+		$seen_keys[ $k1 ] = true;
+		if ( $k2 !== '' ) {
+			$seen_keys[ $k2 ] = true;
+		}
+		$deduped[] = $row;
 	}
-	$scored = $deduped;
+	$scored      = $deduped;
+	$sort        = in_array( $sort, array( 'best', 'nfz', 'slot', 'distance' ), true ) ? $sort : 'best';
+	$out['sort'] = $sort;
+	$notice_sort = '';
+
+	/* v0.5: sortowanie = nowa trójka gabinetów spełniających kryterium (zapytanie po stronie serwera) */
+	if ( in_array( $sort, array( 'nfz', 'slot', 'distance' ), true ) ) {
+		$filtered = array();
+		if ( $sort === 'nfz' ) {
+			foreach ( $scored as $row ) {
+				if ( ! empty( $row['info']['nfz'] ) ) {
+					$filtered[] = $row;
+				}
+			}
+			if ( empty( $filtered ) ) {
+				$notice_sort = 'Brak gabinetów z umową NFZ w tym mieście — pokazujemy gabinety rekomendowane.';
+			} elseif ( count( $filtered ) < $limit ) {
+				$notice_sort = 'W tym mieście mamy ' . count( $filtered ) . ' gabinet(y) z umową NFZ.';
+			}
+		} elseif ( $sort === 'slot' ) {
+			foreach ( $scored as $row ) {
+				if ( ! empty( $row['info']['slot_days'] ) ) {
+					$filtered[] = $row;
+				}
+			}
+			if ( empty( $filtered ) ) {
+				$notice_sort = 'Gabinety nie zadeklarowały najbliższego terminu — pokazujemy gabinety rekomendowane.';
+			} else {
+				usort(
+					$filtered,
+					function ( $a, $b ) {
+						$sa = (int) $a['info']['slot_days'];
+						$sb = (int) $b['info']['slot_days'];
+						if ( $sa === $sb ) {
+							return $b['score'] <=> $a['score'];
+						}
+						return $sa <=> $sb;
+					}
+				);
+			}
+		} else {
+			if ( $lat === null || $lon === null ) {
+				$notice_sort = 'Aby sortować po odległości, zezwól na dostęp do lokalizacji.';
+			} else {
+				foreach ( $scored as $row ) {
+					if ( $row['info']['distance'] !== null ) {
+						$filtered[] = $row;
+					}
+				}
+				if ( empty( $filtered ) ) {
+					$notice_sort = 'Brak danych o położeniu gabinetów w tym mieście.';
+				} else {
+					usort(
+						$filtered,
+						function ( $a, $b ) {
+							return (float) $a['info']['distance'] <=> (float) $b['info']['distance'];
+						}
+					);
+				}
+			}
+		}
+		if ( ! empty( $filtered ) ) {
+			$out['notice'] = $notice_sort;
+			foreach ( $filtered as $row ) {
+				if ( count( $picked ) >= $limit ) {
+					break;
+				}
+				$picked[] = $row['info'];
+			}
+			$out['cabinets'] = $picked;
+			return $out;
+		}
+		if ( $notice_sort !== '' ) {
+			$out['notice'] = $notice_sort;
+		}
+	}
+
 	foreach ( $scored as $row ) {
 		if ( $row['matched'] && count( $picked ) < $limit ) {
 			$picked[] = $row['info'];
@@ -982,7 +1081,7 @@ function dp_engine01_find_cabinets( $city, $service_keys, $want_nfz = false, $la
 		}
 	}
 	$out['cabinets'] = $picked;
-	if ( $out['fallback'] ) {
+	if ( $out['fallback'] && $out['notice'] === '' ) {
 		$out['notice'] = 'Nie wszystkie gabinety mają zadeklarowaną usługę — potwierdź zakres usług telefonicznie.';
 	}
 	return $out;
@@ -1031,10 +1130,11 @@ function dp_engine01_ajax_triage() {
 	$result = dp_engine01_evaluate( $in );
 	$lat    = ( isset( $_POST['lat'] ) && is_numeric( $_POST['lat'] ) ) ? (float) $_POST['lat'] : null;
 	$lon    = ( isset( $_POST['lon'] ) && is_numeric( $_POST['lon'] ) ) ? (float) $_POST['lon'] : null;
+	$sort   = ( isset( $_POST['sort'] ) && ! is_array( $_POST['sort'] ) ) ? sanitize_key( wp_unslash( $_POST['sort'] ) ) : 'best';
 
-	$cab = array( 'cabinets' => array(), 'city_label' => '', 'notice' => '', 'fallback' => false );
+	$cab = array( 'cabinets' => array(), 'city_label' => '', 'notice' => '', 'fallback' => false, 'sort' => $sort );
 	if ( empty( $result['red_flag'] ) ) {
-		$cab = dp_engine01_find_cabinets( $in['city'], $result['service_keys'], ! empty( $in['nfz'] ), $lat, $lon, 3 );
+		$cab = dp_engine01_find_cabinets( $in['city'], $result['service_keys'], ! empty( $in['nfz'] ), $lat, $lon, 3, $sort );
 	}
 
 	wp_send_json_success(
@@ -1043,6 +1143,47 @@ function dp_engine01_ajax_triage() {
 			'city_label' => $cab['city_label'],
 			'notice'     => $cab['notice'],
 			'cabinets'   => $cab['cabinets'],
+			'sort'       => isset( $cab['sort'] ) ? $cab['sort'] : 'best',
+		)
+	);
+}
+
+/* v0.5: przekazanie wywiadu z komputera na telefon (QR) — krótkotrwały transient 15 min, bez PII */
+add_action( 'wp_ajax_dp_engine01_handoff_set', 'dp_engine01_ajax_handoff_set' );
+add_action( 'wp_ajax_nopriv_dp_engine01_handoff_set', 'dp_engine01_ajax_handoff_set' );
+function dp_engine01_ajax_handoff_set() {
+	dp_engine01_verify_nonce();
+	dp_engine01_rate_limit( 'handoff', 30, MINUTE_IN_SECONDS );
+	$code = preg_replace( '/[^A-Za-z0-9]/', '', dp_engine01_post_val( 'handoff', 40 ) );
+	if ( strlen( $code ) < 6 ) {
+		wp_send_json_error( array( 'message' => 'Brak kodu sesji.' ), 400 );
+	}
+	$in = dp_engine01_read_interview();
+	set_transient( 'dp_eng01_ho_' . md5( $code ), $in, 15 * MINUTE_IN_SECONDS );
+	wp_send_json_success( array( 'saved' => true ) );
+}
+
+add_action( 'wp_ajax_dp_engine01_handoff_get', 'dp_engine01_ajax_handoff_get' );
+add_action( 'wp_ajax_nopriv_dp_engine01_handoff_get', 'dp_engine01_ajax_handoff_get' );
+function dp_engine01_ajax_handoff_get() {
+	dp_engine01_verify_nonce();
+	dp_engine01_rate_limit( 'handoff', 30, MINUTE_IN_SECONDS );
+	$code = preg_replace( '/[^A-Za-z0-9]/', '', dp_engine01_post_val( 'handoff', 40 ) );
+	if ( strlen( $code ) < 6 ) {
+		wp_send_json_error( array( 'message' => 'Brak kodu sesji.' ), 400 );
+	}
+	$key = 'dp_eng01_ho_' . md5( $code );
+	$in  = get_transient( $key );
+	if ( ! is_array( $in ) ) {
+		wp_send_json_success( array( 'found' => false ) );
+	}
+	delete_transient( $key );
+	$term = get_term_by( 'slug', (string) $in['city'], 'miasto' );
+	wp_send_json_success(
+		array(
+			'found'      => true,
+			'interview'  => $in,
+			'city_label' => ( $term && ! is_wp_error( $term ) ) ? $term->name : '',
 		)
 	);
 }
@@ -1912,6 +2053,11 @@ function dp_engine01_render() {
 				</div>
 				<div class="dp-eng-cue" id="dp-eng-cue" aria-live="polite"></div>
 				<div class="dp-eng-progress"><span id="dp-eng-prog-bar"></span></div>
+				<div class="dp-eng-ind" id="dp-eng-ind" aria-hidden="true">
+					<div class="dp-eng-ind-row"><span class="dp-eng-ind-lbl">Światło</span><span class="dp-eng-ind-bar"><span id="dp-eng-ind-light"></span></span></div>
+					<div class="dp-eng-ind-row"><span class="dp-eng-ind-lbl">Ostrość</span><span class="dp-eng-ind-bar"><span id="dp-eng-ind-sharp"></span></span></div>
+					<div class="dp-eng-ind-row"><span class="dp-eng-ind-lbl">Kadr (zęby)</span><span class="dp-eng-ind-bar"><span id="dp-eng-ind-frame"></span></span></div>
+				</div>
 				<button type="button" class="dp-eng-btn2" id="dp-eng-rec-stop">Zatrzymaj nagrywanie</button>
 			</div>
 
@@ -1934,15 +2080,13 @@ function dp_engine01_render() {
 			<h3>Krok 3: Wstępna kwalifikacja i gabinety</h3>
 			<div id="dp-eng-result"></div>
 			<div class="dp-eng-sortbar" id="dp-eng-sortbar" hidden>
-				<label>Sortuj gabinety:
-					<select id="dp-eng-sort">
-						<option value="best">Rekomendowane</option>
-						<option value="distance">Najbliżej</option>
-						<option value="slot">Najszybszy termin</option>
-						<option value="nfz">Z umową NFZ</option>
-						<option value="name">Nazwa (A–Z)</option>
-					</select>
-				</label>
+				<p class="dp-eng-label">Pokaż gabinety według:</p>
+				<div class="dp-eng-sort-chips" id="dp-eng-sort-chips" role="group" aria-label="Sortowanie gabinetów">
+					<button type="button" class="dp-sort-chip is-active" data-sort="best" aria-pressed="true">Rekomendowane</button>
+					<button type="button" class="dp-sort-chip" data-sort="distance" aria-pressed="false">Najbliżej</button>
+					<button type="button" class="dp-sort-chip" data-sort="slot" aria-pressed="false">Najszybszy termin</button>
+					<button type="button" class="dp-sort-chip" data-sort="nfz" aria-pressed="false">Z umową NFZ</button>
+				</div>
 			</div>
 			<div id="dp-eng-cabs" class="dp-eng-cabs"></div>
 			<div id="dp-eng-cabs-notice" class="dp-eng-note"></div>
@@ -1976,14 +2120,6 @@ function dp_engine01_render() {
 			<div id="dp-eng-final"></div>
 		</div>
 
-		<div class="dp-eng-gmodal" id="dp-eng-gmodal" hidden>
-			<div class="dp-eng-gmodal-box">
-				<div class="dp-eng-gmodal-head"><strong>Opinie Google</strong><button type="button" class="dp-eng-btn2" id="dp-eng-gmodal-close">Zamknij</button></div>
-				<iframe id="dp-eng-gmap" title="Opinie Google" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
-				<p class="dp-eng-note">Treść mapy i opinii ładuje się bezpośrednio z Google dopiero po kliknięciu — DentPilot nie pobiera ani nie zapisuje ocen.</p>
-			</div>
-		</div>
-
 		<style>
 		html.dp-eng-lock, html.dp-eng-lock body{overflow:hidden!important}
 		.dp-eng-launch{text-align:center;margin:10px 0}
@@ -2013,6 +2149,13 @@ function dp_engine01_render() {
 		.dp-eng-cue{min-height:42px;color:#fff;font-size:14px;font-weight:600;text-align:center;padding:8px 4px;line-height:1.35}
 		.dp-eng-progress{height:6px;background:#1e293b;border-radius:4px;overflow:hidden;margin:4px 0 8px}
 		.dp-eng-progress span{display:block;height:100%;width:0;background:#38bdf8}
+		.dp-eng-ind{display:grid;gap:4px;margin:6px 0 8px}
+		.dp-eng-ind-row{display:flex;align-items:center;gap:8px;font-size:12px;color:#cbd5e1}
+		.dp-eng-ind-lbl{flex:0 0 96px}
+		.dp-eng-ind-bar{flex:1;height:8px;background:#1e293b;border-radius:4px;overflow:hidden}
+		.dp-eng-ind-bar span{display:block;height:100%;width:0;background:#64748b;transition:width .25s ease,background .25s ease}
+		.dp-eng-ind-bar span.ok{background:#22c55e}
+		.dp-eng-ind-bar span.warn{background:#f59e0b}
 		#dp-eng-preview{width:100%;max-height:52vh;border-radius:8px;background:#000}
 		.dp-eng-qc{font-size:13px;margin:8px 0;color:#64748b}
 		.dp-eng-qc.ok{color:#166534}
@@ -2056,7 +2199,11 @@ function dp_engine01_render() {
 		.dp-eng-summary{background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px;font-size:14px}
 		.dp-eng-summary p{margin:4px 0}
 		.dp-eng-sortbar{margin:10px 0;font-size:14px}
-		.dp-eng-sortbar select{padding:8px;border:1px solid #cbd8e3;border-radius:8px;font-size:15px;background:#fafcfe}
+		.dp-eng-sortbar .dp-eng-label{margin-top:0}
+		.dp-eng-sort-chips{display:flex;flex-wrap:wrap;gap:8px}
+		.dp-sort-chip{display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;border:1px solid #cbd8e3;border-radius:999px;background:#fafcfe;font-size:14px;font-weight:600;color:#334155;cursor:pointer}
+		.dp-sort-chip.is-active{background:#0284c7;border-color:#0284c7;color:#fff}
+		.dp-sort-chip:focus-visible{outline:2px solid #0369a1;outline-offset:2px}
 		.dp-eng-cabs{display:grid;gap:10px}
 		.dp-eng-cab{border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;font-size:14px;background:#fff}
 		.dp-eng-cab.is-sel{border-color:#0284c7;box-shadow:0 0 0 1px #0284c7}
@@ -2067,12 +2214,8 @@ function dp_engine01_render() {
 		.dp-eng-badge.nfz{background:#dcfce7;color:#166534}
 		.dp-eng-badge.promo{background:#fff7ed;color:#9a3412}
 		.dp-eng-badge.decl{background:#e0f2fe;color:#075985}
-		.dp-eng-gmodal{position:fixed;inset:0;z-index:100000;background:rgba(15,42,68,.65);display:flex;align-items:center;justify-content:center;padding:12px}
-		.dp-eng-gmodal[hidden]{display:none!important}
-		.dp-eng-gmodal-box{background:#fff;border-radius:14px;width:100%;max-width:760px;max-height:88vh;display:flex;flex-direction:column;overflow:hidden}
-		.dp-eng-gmodal-head{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid #e2e8f0}
-		.dp-eng-gmodal iframe{width:100%;flex:1;min-height:420px;border:0}
-		.dp-eng-gmodal p{padding:8px 14px;margin:0}
+		.dp-eng-glink{display:inline-flex;align-items:center;min-height:44px;padding:10px 14px;border:1px solid #cbd8e3;border-radius:10px;background:#eef4fa;color:#0f2a44;font-weight:600;font-size:14px;text-decoration:none;margin:4px 0}
+		.dp-eng-glink:hover{background:#e2ecf5}
 		@media(min-width:700px){.dp-eng-grid{grid-template-columns:1fr 1fr}.dp-eng-rec-actions{flex-direction:row;flex-wrap:wrap;align-items:center}}
 		@media(max-width:699px){.dp-eng-body{padding:10px 10px 30px}}
 
@@ -2088,7 +2231,7 @@ function dp_engine01_render() {
 			var NONCE = root.getAttribute('data-nonce');
 			var steps = root.querySelectorAll('.dp-eng-step');
 			var isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
-			var state = { media: null, result: null, cabinets: [], sort: 'best', lat: null, lon: null, city: '', cityLabel: '', session: '', qrDone: false, qrUrl: '', scenarioId: 'ogolny', scenario: null, selfChecks: [] };
+			var state = { media: null, result: null, cabinets: [], sort: 'best', lat: null, lon: null, city: '', cityLabel: '', session: '', qrDone: false, qrUrl: '', scenarioId: 'ogolny', scenario: null, selfChecks: [], located: false, recStats: null };
 
 			function randCode(len) {
 				var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -2426,15 +2569,65 @@ function dp_engine01_render() {
 				state.qrDone = true;
 			}
 
+			/* v0.5: wywiad z komputera na telefon (QR) — krótkotrwały transient 15 min po stronie serwera, bez PII */
+			function saveHandoff() {
+				if (isTouch || !state.session) { return; }
+				var fd = new FormData(document.getElementById('dp-eng-interview'));
+				fd.append('action', 'dp_engine01_handoff_set');
+				fd.append('nonce', NONCE);
+				fd.append('handoff', state.session);
+				fetch(AJAX, { method: 'POST', body: fd, credentials: 'same-origin' }).catch(function () {});
+			}
+			function applyHandoff(d) {
+				if (!d || !d.found || !d.interview) { return false; }
+				var iv = d.interview;
+				var f = document.getElementById('dp-eng-interview');
+				if (!f) { return false; }
+				var q = function (sel) { return f.querySelector(sel); };
+				['symptom', 'duration'].forEach(function (name) {
+					if (!iv[name]) { return; }
+					var r = q('input[name="' + name + '"][value="' + String(iv[name]) + '"]');
+					if (r) { r.checked = true; }
+				});
+				['swelling', 'fever', 'trauma', 'bleeding', 'age_group'].forEach(function (name) {
+					var sel = q('[name="' + name + '"]');
+					if (sel && iv[name]) { sel.value = String(iv[name]); }
+				});
+				['night_pain', 'trismus', 'breathing', 'rapid_swelling', 'nfz'].forEach(function (name) {
+					var cb = q('[name="' + name + '"]');
+					if (cb) { cb.checked = !!iv[name]; }
+				});
+				var p = document.getElementById('dp-eng-pain');
+				var pv = document.getElementById('dp-eng-pain-val');
+				if (p) { p.value = String(iv.pain || 0); }
+				if (pv) { pv.textContent = String(iv.pain || 0); }
+				var dsc = q('[name="description"]');
+				if (dsc && iv.description) { dsc.value = String(iv.description); }
+				if (iv.city) { setCity(String(iv.city), d.city_label || String(iv.city), '(przeniesione z komputera)'); }
+				var msg = document.getElementById('dp-eng-rec-msg');
+				if (msg) { msg.textContent = 'Wywiad przeniesiony z komputera — możesz go poprawić (Wstecz: wywiad).'; }
+				return true;
+			}
+			function fetchHandoff(cb) {
+				var fd = new FormData();
+				fd.append('action', 'dp_engine01_handoff_get');
+				fd.append('nonce', NONCE);
+				fd.append('handoff', state.session);
+				fetch(AJAX, { method: 'POST', body: fd, credentials: 'same-origin' })
+					.then(function (r) { return r.json(); })
+					.then(function (j) { var ok = !!(j && j.success && applyHandoff(j.data)); if (cb) { cb(ok); } })
+					.catch(function () { if (cb) { cb(false); } });
+			}
+
 			function show(n) {
 				Array.prototype.forEach.call(steps, function (s) {
 					s.hidden = parseInt(s.getAttribute('data-step'), 10) !== n;
 				});
 				if (n !== 2) { stopCapture(); }
-				if (n === 1 && !state.city) { locate(); }
+				if (n === 1 && !state.located) { locate(); }
 				if (n === 2) {
 					var desk = document.getElementById('dp-eng-desktop');
-					if (desk && !isTouch) { desk.hidden = false; ensureQr(); }
+					if (desk && !isTouch) { desk.hidden = false; ensureQr(); saveHandoff(); }
 					renderScenario();
 				}
 				if (root.scrollTo) { root.scrollTo(0, 0); }
@@ -2466,7 +2659,14 @@ function dp_engine01_render() {
 			window.addEventListener('popstate', function () {
 				if (!root.hidden && location.hash !== '#badanie') { closeOverlay(); }
 			});
-			if (urlSession) { setTimeout(function () { openOverlay(1); }, 250); }
+			if (urlSession) {
+				setTimeout(function () {
+					fetchHandoff(function (found) {
+						openOverlay(found ? 2 : 1);
+						if (found) { locate(); }
+					});
+				}, 250);
+			}
 
 			var SCENARIOS = {
 				bol_zeba: {
@@ -2687,9 +2887,21 @@ function dp_engine01_render() {
 					document.getElementById('dp-eng-rec-actions').hidden = true;
 					document.getElementById('dp-eng-preview-zone').hidden = true;
 					setTorch(true);
+					/* v0.5: lekkie przybliżenie optyczne/cyfrowe, jeśli kamera je wspiera (zęby wypełniają kadr) */
+					try {
+						var track = stream.getVideoTracks()[0];
+						var caps = track && track.getCapabilities ? track.getCapabilities() : null;
+						if (caps && caps.zoom) {
+							var zmin = caps.zoom.min !== undefined ? caps.zoom.min : 1;
+							var zmax = caps.zoom.max !== undefined ? caps.zoom.max : 1;
+							var want = Math.min(zmax, Math.max(zmin, 1.4));
+							if (want > zmin) { track.applyConstraints({ advanced: [{ zoom: want }] }); }
+						}
+					} catch (e) {}
 					var mime = pickMime();
 					try {
-						rec.recorder = mime ? new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6000000 }) : new MediaRecorder(stream);
+						/* v0.5: 8 Mbps — więcej detalu na zębach i dziąsłach */
+						rec.recorder = mime ? new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8000000 }) : new MediaRecorder(stream);
 					} catch (e) {
 						msg.textContent = 'Nie udało się uruchomić nagrywania — użyj „Użyj aparatu telefonu”.';
 						stopStream();
@@ -2712,6 +2924,7 @@ function dp_engine01_render() {
 				try { rec.recorder.start(); } catch (e) { return; }
 				rec.capturing = true;
 				rec.startAt = Date.now();
+				state.recStats = { samples: 0, lightBad: 0, sharpBad: 0, frameBad: 0, lightSum: 0, sharpSum: 0, frameSum: 0 };
 				vibrate(80);
 				var sc = state.scenario || SCENARIOS.ogolny;
 				rec.maxMs = Math.min(45000, (sc.max || 30) * 1000);
@@ -2736,49 +2949,79 @@ function dp_engine01_render() {
 				var pct = Math.min(100, Math.round(((Date.now() - rec.startAt) / rec.maxMs) * 100));
 				bar.style.width = pct + '%';
 			}
+			function setInd(id, pct, cls) {
+				var node = document.getElementById(id);
+				if (!node) { return; }
+				node.style.width = Math.max(0, Math.min(100, Math.round(pct))) + '%';
+				node.className = cls || '';
+			}
 			function watchMetrics() {
 				updateProgress();
 				var live = document.getElementById('dp-eng-live');
 				if (!live || !live.videoWidth) { return; }
+				/* v0.5: większa próbka 160×90, ostrość znormalizowana do jasności (niezależna od rozdzielczości), kadr = zęby w środku */
+				var SW = 160, SH = 90;
 				var c = document.createElement('canvas');
-				c.width = 64;
-				c.height = 36;
+				c.width = SW;
+				c.height = SH;
 				var ctx = c.getContext('2d');
-				try { ctx.drawImage(live, 0, 0, 64, 36); } catch (e) { return; }
+				try { ctx.drawImage(live, 0, 0, SW, SH); } catch (e) { return; }
 				var d;
-				try { d = ctx.getImageData(0, 0, 64, 36).data; } catch (e) { return; }
-				var n = 64 * 36;
+				try { d = ctx.getImageData(0, 0, SW, SH).data; } catch (e) { return; }
+				var n = SW * SH;
 				var sum = 0;
-				var tooth = 0;
 				var gray = new Float32Array(n);
+				var cTooth = 0, cCount = 0;
+				var x0 = Math.round(SW * 0.2), x1 = Math.round(SW * 0.8);
+				var y0 = Math.round(SH * 0.2), y1 = Math.round(SH * 0.8);
 				for (var i = 0, p = 0; i < n; i++, p += 4) {
 					var r = d[p], g = d[p + 1], b = d[p + 2];
 					var l = 0.299 * r + 0.587 * g + 0.114 * b;
 					gray[i] = l;
 					sum += l;
-					var mx = Math.max(r, g, b), mn = Math.min(r, g, b);
-					var sat = mx ? (mx - mn) / mx : 0;
-					if (l > 140 && sat < 0.28) { tooth++; }
-				}
-				var luma = sum / n;
-				var lapSum = 0, lapSq = 0, cnt = 0;
-				for (var y = 1; y < 35; y++) {
-					for (var x = 1; x < 63; x++) {
-						i = y * 64 + x;
-						var lap = 4 * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - 64] - gray[i + 64];
-						lapSum += lap; lapSq += lap * lap; cnt++;
+					var xi = i % SW, yi = Math.floor(i / SW);
+					if (xi >= x0 && xi < x1 && yi >= y0 && yi < y1) {
+						cCount++;
+						var mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+						var sat = mx ? (mx - mn) / mx : 0;
+						if (l > 140 && sat < 0.28) { cTooth++; }
 					}
 				}
-				var mean = lapSum / cnt;
-				var sharp = lapSq / cnt - mean * mean;
-				var toothRatio = tooth / n;
+				var luma = sum / n;
+				var lapAbs = 0, cnt = 0;
+				for (var y = 1; y < SH - 1; y++) {
+					for (var x = 1; x < SW - 1; x++) {
+						var idx = y * SW + x;
+						var lap = 4 * gray[idx] - gray[idx - 1] - gray[idx + 1] - gray[idx - SW] - gray[idx + SW];
+						lapAbs += lap < 0 ? -lap : lap;
+						cnt++;
+					}
+				}
+				var meanAbsLap = cnt ? lapAbs / cnt : 0;
+				var sharp = Math.round((meanAbsLap / Math.max(20, luma)) * 1000);
+				var toothRatio = cCount ? cTooth / cCount : 0;
 				var elapsed = Date.now() - rec.startAt;
 				var now = Date.now();
-				if (now - rec.lastSpeak < 3500) { return; }
+				var lightOk = luma >= 45 && luma <= 215;
+				var sharpOk = sharp >= 60;
+				var frameOk = toothRatio >= 0.12;
+				setInd('dp-eng-ind-light', (luma / 128) * 100, lightOk ? 'ok' : 'warn');
+				setInd('dp-eng-ind-sharp', (sharp / 150) * 100, sharpOk ? 'ok' : 'warn');
+				setInd('dp-eng-ind-frame', (toothRatio / 0.35) * 100, frameOk ? 'ok' : 'warn');
+				if (state.recStats) {
+					state.recStats.samples++;
+					if (!lightOk) { state.recStats.lightBad++; }
+					if (!sharpOk) { state.recStats.sharpBad++; }
+					if (elapsed > 5000 && !frameOk) { state.recStats.frameBad++; }
+					state.recStats.lightSum += luma;
+					state.recStats.sharpSum += sharp;
+					state.recStats.frameSum += toothRatio;
+				}
+				if (now - rec.lastSpeak < 3000) { return; }
 				if (luma < 45) { rec.lastSpeak = now; speak('Ciemno. Włącz lampę lub obróć się w stronę światła.'); }
 				else if (luma > 215) { rec.lastSpeak = now; speak('Za jasno. Odsuń się od okna.'); }
-				else if (sharp < 20) { rec.lastSpeak = now; speak('Obraz jest rozmyty. Przytrzymaj telefon nieruchomo przez chwilę.'); }
-				else if (elapsed > 5000 && toothRatio < 0.03) { rec.lastSpeak = now; speak('Przybliż telefon — zęby powinny wypełniać środek kadru.'); }
+				else if (!sharpOk) { rec.lastSpeak = now; speak('Obraz jest rozmyty. Przytrzymaj telefon nieruchomo przez chwilę.'); }
+				else if (elapsed > 5000 && !frameOk) { rec.lastSpeak = now; speak('Przybliż telefon — zęby powinny wypełniać środek kadru.'); }
 			}
 			function onRecStop() {
 				var msg = document.getElementById('dp-eng-rec-msg');
@@ -2938,6 +3181,14 @@ function dp_engine01_render() {
 				var durOk = m.duration >= sc.min;
 				box.appendChild(el('div', durOk ? 'v-ok' : 'v-bad', (durOk ? 'Czas: OK' : 'Za krótkie nagranie') + ' — ' + m.duration + ' s (zalecane min. ' + sc.min + ' s)'));
 				box.appendChild(el('div', m.qc.ok ? 'v-ok' : 'v-bad', m.qc.ok ? 'Jakość techniczna: OK' : 'Jakość — popraw: ' + m.qc.issues.map(qcLabel).join(', ')));
+				var rs = state.recStats;
+				if (rs && rs.samples > 0) {
+					var pctL = Math.round((rs.lightBad / rs.samples) * 100);
+					var pctS = Math.round((rs.sharpBad / rs.samples) * 100);
+					var pctF = Math.round((rs.frameBad / rs.samples) * 100);
+					var liveBad = pctL > 40 || pctS > 40 || pctF > 40;
+					box.appendChild(el('div', liveBad ? 'v-bad' : 'v-ok', 'Wskaźniki na żywo: słabe światło ' + pctL + '%, rozmycie ' + pctS + '%, brak zębów w kadrze ' + pctF + '% próbek'));
+				}
 				box.appendChild(el('p', 'dp-eng-note', 'Potwierdź, co udało się pokazać (zaznacz):'));
 				state.selfChecks = [];
 				(sc.checks || []).forEach(function (txt, idx) {
@@ -3004,8 +3255,9 @@ function dp_engine01_render() {
 				if (cur) { cur.textContent = text; }
 			}
 			function locate() {
-				if (!navigator.geolocation) { setCityStatus('Wpisz miasto poniżej'); return; }
-				setCityStatus('Wykrywam lokalizację…');
+				if (!navigator.geolocation) { if (!state.city) { setCityStatus('Wpisz miasto poniżej'); } return; }
+				state.located = true;
+				if (!state.city) { setCityStatus('Wykrywam lokalizację…'); }
 				navigator.geolocation.getCurrentPosition(function (p) {
 					state.lat = p.coords.latitude.toFixed(6);
 					state.lon = p.coords.longitude.toFixed(6);
@@ -3019,14 +3271,16 @@ function dp_engine01_render() {
 						.then(function (j) {
 							if (j && j.success && j.data && j.data.city) {
 								var d = j.data.distance;
-								setCity(j.data.city, j.data.city_label, (d !== null && d !== undefined) ? '(≈' + d + ' km)' : '');
-							} else {
+								if (!state.city) {
+									setCity(j.data.city, j.data.city_label, (d !== null && d !== undefined) ? '(≈' + d + ' km)' : '');
+								}
+							} else if (!state.city) {
 								setCityStatus('Nie rozpoznaliśmy miasta — wpisz je poniżej');
 							}
 						})
-						.catch(function () { setCityStatus('Nie udało się ustalić miasta — wpisz je poniżej'); });
+						.catch(function () { if (!state.city) { setCityStatus('Nie udało się ustalić miasta — wpisz je poniżej'); } });
 				}, function () {
-					setCityStatus('Brak zgody na lokalizację — wpisz miasto poniżej');
+					if (!state.city) { setCityStatus('Brak zgody na lokalizację — wpisz miasto poniżej'); }
 				}, { timeout: 5000, maximumAge: 300000 });
 			}
 			var cityTimer = null;
@@ -3146,6 +3400,14 @@ function dp_engine01_render() {
 				var notice = document.getElementById('dp-eng-cabs-notice');
 				var next = document.getElementById('dp-eng-to-consent');
 				var sel = document.getElementById('dp-eng-clinic');
+				state.sort = 'best';
+				if (sortChips) {
+					Array.prototype.forEach.call(sortChips.querySelectorAll('.dp-sort-chip'), function (b) {
+						var on = b.getAttribute('data-sort') === 'best';
+						b.className = on ? 'dp-sort-chip is-active' : 'dp-sort-chip';
+						b.setAttribute('aria-pressed', on ? 'true' : 'false');
+					});
+				}
 				box.innerHTML = '';
 				cards.innerHTML = '';
 				notice.textContent = '';
@@ -3190,17 +3452,8 @@ function dp_engine01_render() {
 				var t = state.triage || {};
 				wrap.innerHTML = '';
 				sel.innerHTML = '';
+				/* v0.5: kolejność i dobór gabinetów ustala serwer (sort + re-query), tu tylko renderujemy */
 				var list = state.cabinets.slice();
-				var s = state.sort;
-				if (s === 'distance') {
-					list.sort(function (a, b) { return (a.distance === null || a.distance === undefined ? 1e9 : a.distance) - (b.distance === null || b.distance === undefined ? 1e9 : b.distance); });
-				} else if (s === 'slot') {
-					list.sort(function (a, b) { return (a.slot_days || 999) - (b.slot_days || 999); });
-				} else if (s === 'nfz') {
-					list.sort(function (a, b) { return (b.nfz ? 1 : 0) - (a.nfz ? 1 : 0); });
-				} else if (s === 'name') {
-					list.sort(function (a, b) { return String(a.title).localeCompare(String(b.title), 'pl'); });
-				}
 				list.forEach(function (c) {
 					var card = el('div', 'dp-eng-cab');
 					card.setAttribute('data-id', String(c.id));
@@ -3218,10 +3471,12 @@ function dp_engine01_render() {
 					if (badges.childNodes.length) { card.appendChild(badges); }
 					if (c.address) { card.appendChild(el('p', '', c.address)); }
 					if (t.price) { card.appendChild(el('p', 'dp-eng-note', 'orientacyjnie od ' + t.price.min + ' zł (do potwierdzenia w gabinecie)')); }
-					var gbtn = el('button', 'dp-eng-btn2', 'Opinie Google');
-					gbtn.type = 'button';
-					gbtn.addEventListener('click', function (ev) { ev.stopPropagation(); openGoogle(c); });
-					card.appendChild(gbtn);
+					var glink = el('a', 'dp-eng-glink', 'Opinie Google ↗');
+					glink.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent((String(c.title || '') + ' ' + String(c.address || '')).trim());
+					glink.target = '_blank';
+					glink.rel = 'noopener nofollow';
+					glink.addEventListener('click', function (ev) { ev.stopPropagation(); });
+					card.appendChild(glink);
 					card.addEventListener('click', function () {
 						sel.value = String(c.id);
 						highlightSel();
@@ -3246,20 +3501,43 @@ function dp_engine01_render() {
 					card.className = card.getAttribute('data-id') === cur ? 'dp-eng-cab is-sel' : 'dp-eng-cab';
 				});
 			}
-			document.getElementById('dp-eng-sort').addEventListener('change', function () {
-				state.sort = this.value;
-				renderCabs();
-			});
-			document.getElementById('dp-eng-clinic').addEventListener('change', highlightSel);
-			function openGoogle(c) {
-				var q = (String(c.title || '') + ' ' + String(c.address || '')).trim();
-				document.getElementById('dp-eng-gmap').src = 'https://www.google.com/maps?q=' + encodeURIComponent(q) + '&output=embed&hl=pl';
-				document.getElementById('dp-eng-gmodal').hidden = false;
+			function refetchCabinets() {
+				var notice = document.getElementById('dp-eng-cabs-notice');
+				notice.textContent = 'Szukam gabinetów…';
+				var fd = interviewData();
+				fd.append('sort', state.sort);
+				fetch(AJAX, { method: 'POST', body: fd, credentials: 'same-origin' })
+					.then(function (r) { return r.json(); })
+					.then(function (j) {
+						if (!j || !j.success || !j.data) { notice.textContent = 'Nie udało się odświeżyć listy gabinetów.'; return; }
+						state.cabinets = (j.data.cabinets || []).slice();
+						state.triage = j.data.triage || state.triage;
+						notice.textContent = j.data.notice || '';
+						var sel = document.getElementById('dp-eng-clinic');
+						sel.value = '';
+						renderCabs();
+						document.getElementById('dp-eng-to-consent').disabled = state.cabinets.length === 0;
+						document.getElementById('dp-eng-sortbar').hidden = state.cabinets.length < 2;
+					})
+					.catch(function () { notice.textContent = 'Nie udało się odświeżyć listy gabinetów.'; });
 			}
-			document.getElementById('dp-eng-gmodal-close').addEventListener('click', function () {
-				document.getElementById('dp-eng-gmodal').hidden = true;
-				document.getElementById('dp-eng-gmap').src = 'about:blank';
-			});
+			var sortChips = document.getElementById('dp-eng-sort-chips');
+			if (sortChips) {
+				sortChips.addEventListener('click', function (ev) {
+					var btn = ev.target && ev.target.closest ? ev.target.closest('.dp-sort-chip') : null;
+					if (!btn) { return; }
+					var val = btn.getAttribute('data-sort') || 'best';
+					if (val === state.sort) { return; }
+					state.sort = val;
+					Array.prototype.forEach.call(sortChips.querySelectorAll('.dp-sort-chip'), function (b) {
+						var on = b.getAttribute('data-sort') === val;
+						b.className = on ? 'dp-sort-chip is-active' : 'dp-sort-chip';
+						b.setAttribute('aria-pressed', on ? 'true' : 'false');
+					});
+					refetchCabinets();
+				});
+			}
+			document.getElementById('dp-eng-clinic').addEventListener('change', highlightSel);
 
 			document.getElementById('dp-eng-to-consent').addEventListener('click', function () {
 				if (!state.result || !(state.cabinets || []).length) {
@@ -3311,6 +3589,12 @@ function dp_engine01_render() {
 					scenario: state.scenarioId,
 					self_ok: !!v.selfOk,
 					phases_ok: !!v.phasesOk,
+					live: state.recStats ? {
+						samples: state.recStats.samples,
+						light_bad: state.recStats.lightBad,
+						sharp_bad: state.recStats.sharpBad,
+						frame_bad: state.recStats.frameBad
+					} : null,
 					samples: m.qc.samples || []
 				};
 				fd.append('qc_video', JSON.stringify(qcOut));
