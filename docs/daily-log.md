@@ -6,6 +6,14 @@
 - **Po podmianie `DP-PWA-01` v1.1 (test live 2026-12-29):** `/manifest.webmanifest` → **200** `application/manifest+json`, `/sw.js` → **200** `application/javascript`, `/dp-icon.svg` → **200** `image/svg+xml` — **PWA działa**.
 - **`DP-SEC-04` v2:** dodane `header_remove( 'X-Powered-By' )` (`send_headers` priorytet 0 + `admin_init`) — usunięcie `X-Powered-By: PHP/8.5` z nagłówków (do wgrania; po wgraniu sprawdzić live). Uwaga: nagłówek `Server: Apache` wymaga zmiany `ServerTokens Prod` w konfiguracji Apache (poza PHP).
 
+## 2026-12-29 — E3.0: plan Edge AI (`docs/engine-e3-plan.md`) — „obserwacje do weryfikacji”
+- Utworzono `docs/engine-e3-plan.md`: cel (region ujęcia 6 klas, orientacja 6 klas, jakość — uzupełnienie QC), **poza zakresem** wykrywanie chorób (E5/MDR), prywatność (inferencja lokalnie, do serwera tylko `observations[]`).
+- Dane: brak legalnego zbioru → źródło 1: własne nagrania demo (bez twarzy, zgody R&D, 300–600 klatek/klasa), źródło 2: gabinet partnerski (osobna zgoda art. 9 RODO, umowa powierzenia, retencja 30–90 dni), źródło 3: tylko zbiory z licencją (CC-BY/CC0); zero scrapowania; etykietowanie lokalne (E3.1), podział 70/15/15 po sesji pacjenta.
+- Architektura: TensorFlow.js (WebGL/WASM) + MobileNetV3-Small/EfficientNet-Lite0 (≤ 6 MB, dwie głowy), model w `/wp-content/uploads/dp-models/<wersja>/` ładowany lazy po nagraniu, inferencja na 8–12 klatkach 224×224, timeout 3 s, fallback bez modelu; `observations[]` + `model{name,version}` + `review_required`; sekcja „Wstępne obserwacje” tylko w panelu/raporcie (nie w mailu); feedback lekarza „trafne/nie”.
+- Etapy: E3.0 plan → E3.1 etykietowanie+zgody → E3.2 trening baseline (F1 region ≥ 0,85 / orientacja ≥ 0,75 na demo) → E3.3 integracja w `DP-ENGINE-01` v0.5 → E3.4 feedback/iteracje → E3.5 walidacja kliniczna.
+- Otwarte decyzje: zakres v0 (region+orientacja?), runtime (TF.js?), pierwsze dane (demo?), czy pacjent widzi obserwacje (rekomendacja: nie), retencja danych treningowych (30/90 dni).
+- Bez zmian w działających snippetach (E2.1 v0.4 stabilne; użytkownik testuje na telefonie).
+
 ## 2026-12-29 — Fix `DP-PWA-01` v1.1: status 200 dla `/manifest.webmanifest`, `/sw.js`, `/dp-icon.svg`
 - **Test live (odczyt):** `/analiza-ai/` (200, CTA `dp-eng-open`, link manifestu, brak literalnego shortcode), `/analiza-ai/status/` (200, `dp-st`, „Nieprawidłowy link statusu”, `noindex`), `/panel-gabinetu/` (200, `dp-panel`) — **działa**.
 - **Wykryty błąd:** `/manifest.webmanifest`, `/sw.js`, `/dp-icon.svg` zwracały **HTTP 404** (mimo poprawnego `Content-Type` i treści: `dp-pwa-…`, JSON manifestu) — WordPress ustawia 404 w `handle_404()` **przed** `template_redirect`. Skutek: PWA/„Dodaj do ekranu głównego”/offline shell nie działały.
