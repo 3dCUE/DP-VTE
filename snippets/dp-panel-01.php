@@ -151,6 +151,9 @@ function dp_panel01_render() {
 	$out .= '<h2>Dossier pacjenta — ' . esc_html( (string) ( $clinic['title'] ?? 'gabinet' ) ) . ' <span class="dp-badge ' . esc_attr( $status ) . '">' . esc_html( $status_labels[ $status ] ?? $status ) . '</span></h2>';
 	$out .= '<p class="dp-muted">Zgłoszenie #' . (int) $lead . ' · ' . esc_html( (string) ( $dossier['created_at'] ?? '' ) ) . ' · miasto: ' . esc_html( (string) ( $dossier['city_label'] ?? '' ) ) . ' · wyświetlenia: ' . $views . '</p>';
 	$out .= '<p class="dp-muted">Wstępna informacja z silnika DentPilot — <strong>nie diagnoza ani porada medyczna</strong>. Lekarz samodzielnie ocenia nagranie i stan pacjenta. Dane dostępne do: <strong>' . esc_html( $until !== '' ? $until : '—' ) . '</strong>.</p>';
+	if ( 'nowe' === $status && (string) get_post_meta( $lead, 'dp_escalation_ready', true ) === '1' ) {
+		$out .= '<p class="dp-msg" style="background:#fff7ed;color:#9a3412"><strong>Brak odpowiedzi w wyznaczonym czasie</strong> — pacjent może teraz wybrać kolejny gabinet (kaskada sekwencyjna).</p>';
+	}
 	$out .= '<div class="dp-actions">';
 	if ( $phone_tel !== '' ) {
 		$out .= '<a class="dp-btn tel" href="' . esc_attr( 'tel:' . $phone_tel ) . '">Zadzwoń: ' . esc_html( $phone_raw ) . '</a>';
@@ -211,19 +214,12 @@ function dp_panel01_render() {
 	}
 	$out .= '</table></div>';
 
-	/* Nagranie + klatki */
-	$out .= '<div class="dp-panel-card"><h3>Nagranie i klatki</h3>';
+	/* Nagranie (lekarz sam zatrzymuje w dowolnym miejscu) */
+	$out .= '<div class="dp-panel-card"><h3>Nagranie pacjenta</h3>';
 	if ( ! empty( $media['file'] ) ) {
 		$out .= '<video controls preload="metadata" playsinline poster="' . esc_url( $m( 'poster' ) ) . '">';
 		$out .= '<source src="' . esc_url( $m( 'video' ) ) . '" type="' . esc_attr( (string) ( $media['mime'] ?? 'video/webm' ) ) . '"></video>';
-		$out .= '<p class="dp-muted">Czas: ' . esc_html( (string) ( $media['duration_s'] ?? '—' ) ) . ' s · ' . (int) ( $media['width'] ?? 0 ) . '×' . (int) ( $media['height'] ?? 0 ) . ' · źródło: ' . esc_html( (string) ( $media['source'] ?? '' ) ) . ( ! empty( $media['transcoded'] ) ? ' · przekonwertowane do MP4' : '' ) . ' — zatrzymaj nagranie, aby obejrzeć klatkę.</p>';
-		if ( ! empty( $media['frames'] ) && is_array( $media['frames'] ) ) {
-			$out .= '<div class="dp-frames">';
-			foreach ( $media['frames'] as $idx => $fr ) {
-				$out .= '<figure><a href="' . esc_url( $m( 'frame-' . (int) $idx ) ) . '" target="_blank" rel="noopener"><img src="' . esc_url( $m( 'frame-' . (int) $idx ) ) . '" alt="Klatka ' . (int) $idx . '"></a><figcaption>klatka @ t=' . esc_html( (string) ( $fr['t'] ?? '?' ) ) . ' s</figcaption></figure>';
-			}
-			$out .= '</div>';
-		}
+		$out .= '<p class="dp-muted">Czas: ' . esc_html( (string) ( $media['duration_s'] ?? '—' ) ) . ' s · ' . (int) ( $media['width'] ?? 0 ) . '×' . (int) ( $media['height'] ?? 0 ) . ' · źródło: ' . esc_html( (string) ( $media['source'] ?? '' ) ) . ( ! empty( $media['transcoded'] ) ? ' · przekonwertowane do MP4' : '' ) . ( ! empty( $media['scenario'] ) ? ' · scenariusz: ' . esc_html( (string) $media['scenario'] ) : '' ) . ' — zatrzymaj nagranie w dowolnym miejscu (pauza / spacja).</p>';
 	} else {
 		$out .= '<p class="dp-muted">Brak nagrania w dossier.</p>';
 	}

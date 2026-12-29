@@ -1,6 +1,6 @@
 <?php
 /**
- * DP-ENGINE-01: Silnik wstępnej kwalifikacji stomatologicznej DentPilot.pl (E1, v0.3)
+ * DP-ENGINE-01: Silnik wstępnej kwalifikacji stomatologicznej DentPilot.pl (E1, v0.4)
  *
  * Zakres E1 (wg docs/engine-spec.md, trial R&D — BEZ LLM):
  *  1) nagranie wideo (8–10 s) z aparatu telefonu: MediaRecorder (przednia/tylna kamera, latarka,
@@ -18,15 +18,21 @@
  *          ffmpeg (jeśli jest): WebM→MP4 + czyszczenie metadanych, link do panelu w adminie,
  *          preferencja usług deklarowanych przez właściciela w routingu gabinetów.
  *
+ *  v0.4 (E2.1): wywiad PRZED nagraniem → scenariusz nagrania wg objawu (głos + metryki kadru),
+ *          walidacja nagrania, tylna kamera 1080p/6 Mbps, bez wyciągania klatek (tylko poster),
+ *          ranking gabinetów (sortowanie + dedupe), „Opinie Google” w modalu (embed),
+ *          kaskada sekwencyjna (kolejka + timeouty + strona statusu pacjenta w DP-STATUS-01),
+ *          brak telefonu gabinetu dla pacjenta, future-ready badge partnera „-3%”.
+ *
  * Shortcode: [dentpilot_analiza_ai]
- * Status docelowy: ACTIVE (wgrany w WPCode 2026-12-28, v0.3 do podmiany)
+ * Status docelowy: ACTIVE (wgrany w WPCode 2026-12-28, v0.4 do podmiany)
  */
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
 if ( ! defined( 'DP_ENGINE01_VERSION' ) ) {
-	define( 'DP_ENGINE01_VERSION', '0.3' );
+	define( 'DP_ENGINE01_VERSION', '0.4' );
 }
 
 /* -------------------------------------------------------------------------
@@ -60,10 +66,58 @@ function dp_engine01_register_cpt() {
 	);
 }
 
+add_filter( 'cron_schedules', 'dp_engine01_cron_schedules' );
+function dp_engine01_cron_schedules( $s ) {
+	if ( ! isset( $s['dp_five_min'] ) ) {
+		$s['dp_five_min'] = array( 'interval' => 5 * MINUTE_IN_SECONDS, 'display' => 'Co 5 minut (DentPilot)' );
+	}
+	return $s;
+}
+
 add_action( 'init', 'dp_engine01_schedule_retention' );
 function dp_engine01_schedule_retention() {
 	if ( ! wp_next_scheduled( 'dp_engine01_retention_cron' ) ) {
 		wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', 'dp_engine01_retention_cron' );
+	}
+	if ( ! wp_next_scheduled( 'dp_engine01_escalation_cron' ) ) {
+		wp_schedule_event( time() + 300, 'dp_five_min', 'dp_engine01_escalation_cron' );
+	}
+}
+
+/* v0.4: kaskada sekwencyjna — po timeoucie oznacz lead jako gotowy do eskalacji (+ e-mail do pacjenta) */
+add_action( 'dp_engine01_escalation_cron', 'dp_engine01_escalation_tick' );
+function dp_engine01_escalation_tick() {
+	$ids = get_posts(
+		array(
+			'post_type'      => 'dp_lead',
+			'post_status'    => 'private',
+			'posts_per_page' => 50,
+			'fields'         => 'ids',
+			'no_found_rows'  => true,
+			'meta_query'     => array(
+				'relation' => 'AND',
+				array( 'key' => 'dp_dispatch_status', 'value' => 'wyslane', 'compare' => '=' ),
+				array( 'key' => 'dp_escalation_ready', 'compare' => 'NOT EXISTS' ),
+			),
+		)
+	);
+	foreach ( $ids as $id ) {
+		$timeout = (string) get_post_meta( $id, 'dp_timeout_at', true );
+		if ( $timeout === '' || strtotime( $timeout ) > time() ) {
+			continue;
+		}
+		$status = (string) get_post_meta( $id, 'dp_status', true );
+		if ( in_array( $status, array( 'w_kontakcie', 'umowione' ), true ) ) {
+			continue;
+		}
+		update_post_meta( $id, 'dp_escalation_ready', '1' );
+		$email = sanitize_email( (string) get_post_meta( $id, 'dp_contact_email', true ) );
+		if ( is_email( $email ) ) {
+			$k    = (string) get_post_meta( $id, 'dp_patient_token', true );
+			$link = home_url( '/analiza-ai/status/' ) . '?lead=' . (int) $id . '&k=' . rawurlencode( $k );
+			$body = "Gabinet nie potwierdził jeszcze kontaktu.\n\nMożesz wybrać kolejny gabinet i wysłać do niego dossier: " . $link . "\n\nJeśli sprawa jest pilna, zadzwoń pod 112/999 lub zgłoś się na SOR / stomatologiczną pomoc doraźną.\n\n— DentPilot.pl (trial R&D)";
+			wp_mail( $email, '[DentPilot] Gabinet nie odpowiedział — możesz wybrać kolejny', $body );
+		}
 	}
 }
 
@@ -243,6 +297,45 @@ function dp_engine01_panel_url( $lead_id, $token ) {
 		),
 		$base
 	);
+}
+
+/* v0.4: scenariusz nagrania wg wywiadu (spójny z tabelą SCENARIOS w JS) */
+function dp_engine01_scenario_id( $in ) {
+	$map = array(
+		'bol_zeba'        => 'bol_zeba',
+		'kanalowe_ropien' => 'kanalowe_ropien',
+		'dziasla'         => 'dziasla',
+		'kamien'          => 'ogolny',
+		'brak_zeba'       => 'brak_zeba',
+		'proteza'         => 'proteza',
+		'zgryz'           => 'zgryz',
+		'estetyka'        => 'estetyka',
+		'rtg'             => 'ogolny',
+		'inny'            => 'ogolny',
+	);
+	$sym = isset( $in['symptom'] ) ? (string) $in['symptom'] : 'inny';
+	if ( $sym === 'bol_zeba' && ! empty( $in['night_pain'] ) ) {
+		return 'kanalowe_ropien';
+	}
+	return isset( $map[ $sym ] ) ? $map[ $sym ] : 'ogolny';
+}
+
+/* v0.4: timeout eskalacji w minutach — pilna 5, dzień (8–20) 15, noc 60 */
+function dp_engine01_escalation_minutes( $urgency, $hour = null ) {
+	if ( $hour === null ) {
+		$hour = (int) current_time( 'G' );
+	}
+	if ( $urgency === 'pilna' || $urgency === 'emergency' ) {
+		return 5;
+	}
+	return ( $hour >= 8 && $hour < 20 ) ? 15 : 60;
+}
+
+/* v0.4: klucz deduplikacji gabinetów (znormalizowany tytuł + adres) */
+function dp_engine01_dedupe_key( $info ) {
+	$t = isset( $info['title'] ) ? dp_engine01_norm( $info['title'] ) : '';
+	$a = isset( $info['address'] ) ? dp_engine01_norm( $info['address'] ) : '';
+	return $t . '|' . $a;
 }
 
 /* E2: powiadomienie e-mail do gabinetu — krótkie, BEZ danych medycznych i mediów (tylko link do panelu) */
@@ -760,14 +853,21 @@ function dp_engine01_placowka_info( $id, $lat = null, $lon = null ) {
 	if ( $lat !== null && $lon !== null && $glat && $glon ) {
 		$dist = round( dp_engine01_haversine( (float) $lat, (float) $lon, $glat, $glon ), 1 );
 	}
+	$slot_days = (int) get_post_meta( $id, 'dp_slot_days', true );
+	$partner   = (string) get_post_meta( $id, 'dp_partner', true ) === '1';
+	$cashback  = (int) get_post_meta( $id, 'dp_cashback_pct', true );
 	return array(
-		'id'       => (int) $id,
-		'title'    => get_the_title( $post ),
-		'url'      => get_permalink( $post ),
-		'address'  => $addr,
-		'nfz'      => ( trim( $nfz_raw ) === '1' || stripos( $nfz_raw, 'tak' ) !== false ),
-		'services' => $services,
-		'distance' => $dist,
+		'id'         => (int) $id,
+		'title'      => get_the_title( $post ),
+		'url'        => get_permalink( $post ),
+		'address'    => $addr,
+		'nfz'        => ( trim( $nfz_raw ) === '1' || stripos( $nfz_raw, 'tak' ) !== false ),
+		'services'   => $services,
+		'distance'   => $dist,
+		'slot_days'  => $slot_days > 0 ? min( 90, $slot_days ) : null,
+		'partner'    => $partner,
+		'cashback'   => $partner ? max( 0, min( 50, $cashback ) ) : 0,
+		'declared'   => ! empty( $declared ),
 	);
 }
 
@@ -846,7 +946,18 @@ function dp_engine01_find_cabinets( $city, $service_keys, $want_nfz = false, $la
 			return $b['score'] <=> $a['score'];
 		}
 	);
-	$picked = array();
+	$picked    = array();
+	$seen_keys = array();
+	$deduped   = array();
+	foreach ( $scored as $row ) {
+		$k = dp_engine01_dedupe_key( $row['info'] );
+		if ( isset( $seen_keys[ $k ] ) ) {
+			continue;
+		}
+		$seen_keys[ $k ] = true;
+		$deduped[]       = $row;
+	}
+	$scored = $deduped;
 	foreach ( $scored as $row ) {
 		if ( $row['matched'] && count( $picked ) < $limit ) {
 			$picked[] = $row['info'];
@@ -1206,41 +1317,31 @@ function dp_engine01_ajax_submit() {
 		wp_send_json_error( array( 'message' => $poster->get_error_message() ), 400 );
 	}
 
-	$frames = array();
-	$times  = array();
-	$meta   = json_decode( isset( $_POST['media_meta'] ) && ! is_array( $_POST['media_meta'] ) ? wp_unslash( $_POST['media_meta'] ) : '', true );
-	if ( is_array( $meta ) && isset( $meta['frames'] ) && is_array( $meta['frames'] ) ) {
-		$times = array_slice( $meta['frames'], 0, 5 );
-	}
-	for ( $i = 0; $i < 5; $i++ ) {
-		$field = 'dp_frame_' . $i;
-		if ( empty( $_FILES[ $field ] ) || ! isset( $_FILES[ $field ]['error'] ) || (int) $_FILES[ $field ]['error'] === UPLOAD_ERR_NO_FILE ) {
-			continue;
-		}
-		$fr = dp_engine01_store_image( $_FILES[ $field ], 'frame-' . $i, $paths['dir'] );
-		if ( is_wp_error( $fr ) ) {
-			dp_engine01_rm_dir( $paths['dir'] );
-			wp_send_json_error( array( 'message' => $fr->get_error_message() ), 400 );
-		}
-		$fr['t']      = isset( $times[ $i ] ) && is_numeric( $times[ $i ] ) ? round( (float) $times[ $i ], 2 ) : null;
-		$frames[ $i ] = $fr;
+	/* v0.4: bez wyciągania klatek — tylko poster (lekarz sam zatrzymuje wideo w dowolnym miejscu) */
+	$meta = json_decode( isset( $_POST['media_meta'] ) && ! is_array( $_POST['media_meta'] ) ? wp_unslash( $_POST['media_meta'] ) : '', true );
+	if ( ! is_array( $meta ) ) {
+		$meta = array();
 	}
 
-	$qc = array();
+	$qc    = array();
 	$raw_qc = isset( $_POST['qc_video'] ) && ! is_array( $_POST['qc_video'] ) ? json_decode( wp_unslash( $_POST['qc_video'] ), true ) : null;
 	if ( is_array( $raw_qc ) ) {
 		$qc = array(
 			'ok'        => ! empty( $raw_qc['ok'] ),
 			'issues'    => isset( $raw_qc['issues'] ) ? array_values( array_map( 'sanitize_key', array_slice( (array) $raw_qc['issues'], 0, 8 ) ) ) : array(),
 			'duration'  => isset( $raw_qc['duration'] ) ? round( (float) $raw_qc['duration'], 2 ) : null,
-			'frames'    => array(),
+			'scenario'  => isset( $raw_qc['scenario'] ) ? sanitize_key( $raw_qc['scenario'] ) : '',
+			'self_ok'   => ! empty( $raw_qc['self_ok'] ),
+			'phases_ok' => ! empty( $raw_qc['phases_ok'] ),
+			'samples'   => array(),
 		);
-		if ( isset( $raw_qc['frames'] ) && is_array( $raw_qc['frames'] ) ) {
-			foreach ( array_slice( $raw_qc['frames'], 0, 20 ) as $rf ) {
+		$raw_samples = isset( $raw_qc['samples'] ) ? $raw_qc['samples'] : ( isset( $raw_qc['frames'] ) ? $raw_qc['frames'] : array() );
+		if ( is_array( $raw_samples ) ) {
+			foreach ( array_slice( $raw_samples, 0, 30 ) as $rf ) {
 				if ( ! is_array( $rf ) ) {
 					continue;
 				}
-				$qc['frames'][] = array(
+				$qc['samples'][] = array(
 					't'          => isset( $rf['t'] ) ? round( (float) $rf['t'], 2 ) : null,
 					'brightness' => isset( $rf['brightness'] ) ? (int) $rf['brightness'] : 0,
 					'sharpness'  => isset( $rf['sharpness'] ) ? (int) $rf['sharpness'] : 0,
@@ -1265,6 +1366,7 @@ function dp_engine01_ajax_submit() {
 	$duration = isset( $meta['duration'] ) ? round( (float) $meta['duration'], 2 ) : null;
 	$width    = isset( $meta['width'] ) ? (int) $meta['width'] : 0;
 	$height   = isset( $meta['height'] ) ? (int) $meta['height'] : 0;
+	$scenario = dp_engine01_scenario_id( $in );
 
 	$media = array(
 		'type'       => 'video',
@@ -1276,7 +1378,7 @@ function dp_engine01_ajax_submit() {
 		'width'      => $width,
 		'height'     => $height,
 		'poster'     => $poster['file'],
-		'frames'     => array_values( $frames ),
+		'scenario'   => $scenario,
 		'transcoded' => ! empty( $video['transcoded'] ),
 		'qc'         => $qc,
 	);
@@ -1304,6 +1406,7 @@ function dp_engine01_ajax_submit() {
 		'city'            => $in['city'],
 		'city_label'      => $city_label,
 		'interview'       => $in,
+		'scenario'        => $scenario,
 		'triage'          => $triage,
 		'procedure'       => $triage['procedure'],
 		'price'           => $triage['price'],
@@ -1346,6 +1449,25 @@ function dp_engine01_ajax_submit() {
 	update_post_meta( $lead_id, 'dp_retention_until', $until );
 	update_post_meta( $lead_id, 'dp_ip_hash', wp_hash( dp_engine01_client_ip() ) );
 
+	/* v0.4: kaskada sekwencyjna — kolejka gabinetów (wybrany pierwszy) + timeout + token pacjenta */
+	$patient_token = wp_generate_password( 32, false, false );
+	$queue         = array( (int) $clinic->ID );
+	$cand          = dp_engine01_find_cabinets( $in['city'], $triage['service_keys'], ! empty( $in['nfz'] ), null, null, 8 );
+	if ( ! empty( $cand['cabinets'] ) && is_array( $cand['cabinets'] ) ) {
+		foreach ( $cand['cabinets'] as $cc ) {
+			if ( ! empty( $cc['id'] ) && ! in_array( (int) $cc['id'], $queue, true ) ) {
+				$queue[] = (int) $cc['id'];
+			}
+		}
+	}
+	$timeout_min = dp_engine01_escalation_minutes( $triage['urgency'] );
+	$timeout_at  = date( 'Y-m-d H:i:s', strtotime( $now ) + ( $timeout_min * MINUTE_IN_SECONDS ) );
+	update_post_meta( $lead_id, 'dp_patient_token', $patient_token );
+	update_post_meta( $lead_id, 'dp_dispatch_status', 'wyslane' );
+	update_post_meta( $lead_id, 'dp_queue', wp_json_encode( array_slice( $queue, 0, 8 ) ) );
+	update_post_meta( $lead_id, 'dp_queue_index', 0 );
+	update_post_meta( $lead_id, 'dp_timeout_at', $timeout_at );
+
 	/* E2: powiadomienie e-mail (krótkie + link do panelu; brak SMTP nie blokuje zapisu dossier) */
 	if ( apply_filters( 'dp_engine01_notify', true, $lead_id ) ) {
 		dp_engine01_notify_clinic( $lead_id );
@@ -1356,6 +1478,7 @@ function dp_engine01_ajax_submit() {
 			'ref'             => 'DP-' . $lead_id . '-' . strtoupper( substr( preg_replace( '/[^a-zA-Z0-9]/', '', $session ), 0, 6 ) ),
 			'retention_until' => $until,
 			'clinic'          => array( 'title' => get_the_title( $clinic ), 'url' => get_permalink( $clinic ) ),
+			'status_url'      => home_url( '/analiza-ai/status/' ) . '?lead=' . (int) $lead_id . '&k=' . rawurlencode( $patient_token ),
 			'message'         => 'Nagranie i dossier zapisane prywatnie. Wybrany gabinet skontaktuje się telefonicznie w sprawie terminu. Zgody możesz wycofać — dossier zostanie usunięte.',
 		)
 	);
@@ -1624,19 +1747,18 @@ function dp_engine01_noindex_personal( $robots ) {
 	return $robots;
 }
 
+
 /* -------------------------------------------------------------------------
  * 7. Frontend: shortcode [dentpilot_analiza_ai] — CTA + pełnoekranowy overlay
- *    (mobile-first): nagranie wideo z głosem, wywiad na chipach, miasto
- *    z geolokalizacji/wyszukiwarki, wynik, zgody, wysyłka dossier (Vanilla JS)
+ *    v0.4: wywiad → nagranie wg scenariusza objawu (tylna kamera, głos + metryki),
+ *    walidacja → wynik + gabinety (sortowanie, Google) → zgody → wyślij → status
  * ---------------------------------------------------------------------- */
 
 add_shortcode( 'dentpilot_analiza_ai', 'dp_engine01_render' );
 function dp_engine01_render() {
-	$nonce     = wp_create_nonce( 'dp_engine01_triage' );
-	$ajax      = admin_url( 'admin-ajax.php' );
-	$symptoms  = dp_engine01_symptoms();
-	$durations = dp_engine01_durations();
-	$chip_sym  = array(
+	$nonce = wp_create_nonce( 'dp_engine01_triage' );
+	$ajax  = admin_url( 'admin-ajax.php' );
+	$chip_sym = array(
 		'bol_zeba'        => 'Ból zęba',
 		'kanalowe_ropien' => 'Kanałowe / ropień',
 		'zab_madrosc'     => 'Ząb mądrości',
@@ -1649,7 +1771,7 @@ function dp_engine01_render() {
 		'rtg'             => 'RTG / CBCT',
 		'inny'            => 'Inne',
 	);
-	$chip_dur  = array(
+	$chip_dur = array(
 		'dzis'            => 'Od dziś',
 		'1-3dni'          => '1–3 dni',
 		'4-7dni'          => '4–7 dni',
@@ -1674,60 +1796,16 @@ function dp_engine01_render() {
 			<h2>Zanim zaczniemy</h2>
 			<ul class="dp-eng-list">
 				<li><strong>To nie diagnoza ani porada medyczna</strong> — lekarz samodzielnie ocenia nagranie i stan pacjenta.</li>
-				<li>Nagrywasz <strong>8–10 sekund</strong> telefonem. Nagranie zostaje w pamięci przeglądarki i <strong>nie jest wysyłane na serwer</strong> do momentu Twoich zgód.</li>
+				<li>Najpierw krótki wywiad, potem <strong>nagranie wideo 20–40 s</strong> według wskazówek dobranych do Twojego problemu. Nagranie zostaje w pamięci przeglądarki i <strong>nie jest wysyłane na serwer</strong> do momentu Twoich zgód.</li>
 				<li>Bez konta, sesja anonimowa.</li>
 				<li>W nagłych przypadkach (obrzęk z gorączką, trudność w oddychaniu, uraz, niepohamowane krwawienie) dzwoń <strong>112/999</strong> lub zgłoś się na SOR.</li>
 			</ul>
-			<button type="button" class="dp-eng-btn" data-go="1">Dalej: nagranie</button>
+			<button type="button" class="dp-eng-btn" data-go="1">Dalej: wywiad</button>
 		</div>
 
 		<div class="dp-eng-card dp-eng-step" data-step="1" hidden>
-			<h3>Nagranie (8–10 s)</h3>
-			<p class="dp-eng-note">Jedno krótkie nagranie wystarczy — lekarz zatrzyma dowolną klatkę i oceni zęby, dziąsła i gardło.</p>
-			<p class="dp-eng-tips" id="dp-eng-tips">Wskazówki: 15–20 cm od ust · otwórz szerzej usta · powoli przesuwaj telefon w lewo i w prawo · unikaj ciemności.</p>
-
-			<div class="dp-eng-desktop" id="dp-eng-desktop" hidden>
-				<p><strong>Dokończ na telefonie</strong> — zeskanuj kod QR:</p>
-				<div class="dp-eng-qr" id="dp-eng-qr"></div>
-				<p class="dp-eng-note">Link dla telefonu: <span id="dp-eng-qr-url"></span></p>
-				<button type="button" class="dp-eng-btn2" id="dp-eng-copy">Kopiuj link</button>
-				<p class="dp-eng-note">Możesz też wgrać plik wideo z dysku:</p>
-				<label class="dp-eng-btn2 dp-eng-file">Wgraj plik wideo<input type="file" accept="video/*" data-video-file="upload" hidden></label>
-			</div>
-
-			<div class="dp-eng-rec-actions" id="dp-eng-rec-actions">
-				<button type="button" class="dp-eng-btn" id="dp-eng-rec-start">Nagraj film (kamera w przeglądarce)</button>
-				<label class="dp-eng-btn2 dp-eng-file">Użyj aparatu telefonu<input type="file" accept="video/*" capture="environment" data-video-file="native" hidden></label>
-				<div class="dp-eng-rec-tools">
-					<button type="button" class="dp-eng-btn2" id="dp-eng-cam-flip">Kamera: przednia</button>
-					<button type="button" class="dp-eng-btn2" id="dp-eng-torch" disabled>Lampa</button>
-				</div>
-			</div>
-
-			<div class="dp-eng-rec-stage" id="dp-eng-rec-stage" hidden>
-				<div class="dp-eng-video-wrap">
-					<video id="dp-eng-live" playsinline autoplay muted></video>
-				</div>
-				<div class="dp-eng-cue" id="dp-eng-cue" aria-live="polite"></div>
-				<button type="button" class="dp-eng-btn2" id="dp-eng-rec-stop">Zatrzymaj nagrywanie</button>
-			</div>
-
-			<div id="dp-eng-preview-zone" hidden>
-				<video id="dp-eng-preview" controls playsinline></video>
-				<div class="dp-eng-qc" id="dp-eng-qc"></div>
-				<button type="button" class="dp-eng-btn2" id="dp-eng-retake">Nagraj ponownie</button>
-			</div>
-
-			<p class="dp-eng-note" id="dp-eng-rec-msg"></p>
-			<label class="dp-eng-check"><input type="checkbox" id="dp-eng-qc-accept"> Akceptuję ostrzeżenia QC (nagranie może być nieczytelne dla lekarza)</label>
-			<div class="dp-eng-nav">
-				<button type="button" class="dp-eng-btn2" data-go="0">Wstecz</button>
-				<button type="button" class="dp-eng-btn" id="dp-eng-media-next">Dalej: wywiad</button>
-			</div>
-		</div>
-
-		<div class="dp-eng-card dp-eng-step" data-step="2" hidden>
-			<h3>Wywiad</h3>
+			<h3>Krok 1: Wywiad</h3>
+			<p class="dp-eng-note">Wywiad decyduje o tym, co pokażesz w nagraniu — system dobierze wskazówki do Twojego objawu.</p>
 			<form id="dp-eng-interview" class="dp-eng-form" onsubmit="return false;">
 				<p class="dp-eng-label">Główny objaw *</p>
 				<div class="dp-eng-chips" role="radiogroup" aria-label="Główny objaw">
@@ -1792,7 +1870,6 @@ function dp_engine01_render() {
 						</select>
 					</label>
 				</div>
-
 				<div class="dp-eng-checks">
 					<label class="dp-eng-check"><input type="checkbox" name="night_pain" value="1"> Ból w nocy</label>
 					<label class="dp-eng-check"><input type="checkbox" name="trismus" value="1"> Szczękościsk (trudność w otwarciu ust)</label>
@@ -1805,14 +1882,70 @@ function dp_engine01_render() {
 				</label>
 			</form>
 			<div class="dp-eng-nav">
-				<button type="button" class="dp-eng-btn2" data-go="1">Wstecz</button>
-				<button type="button" class="dp-eng-btn" id="dp-eng-triage">Pokaż wstępną kwalifikację</button>
+				<button type="button" class="dp-eng-btn2" data-go="0">Wstecz</button>
+				<button type="button" class="dp-eng-btn" id="dp-eng-to-rec">Dalej: nagranie</button>
+			</div>
+		</div>
+
+		<div class="dp-eng-card dp-eng-step" data-step="2" hidden>
+			<h3 id="dp-eng-scn-title">Krok 2: Nagranie</h3>
+			<p class="dp-eng-note" id="dp-eng-scn-intro"></p>
+			<div class="dp-eng-desktop" id="dp-eng-desktop" hidden>
+				<p><strong>Dokończ na telefonie</strong> — zeskanuj kod QR:</p>
+				<div class="dp-eng-qr" id="dp-eng-qr"></div>
+				<p class="dp-eng-note">Link dla telefonu: <span id="dp-eng-qr-url"></span></p>
+				<button type="button" class="dp-eng-btn2" id="dp-eng-copy">Kopiuj link</button>
+				<p class="dp-eng-note">Możesz też wgrać plik wideo nagrany aparatem telefonu:</p>
+				<label class="dp-eng-btn2 dp-eng-file">Wgraj plik wideo<input type="file" accept="video/*" data-video-file="upload" hidden></label>
+			</div>
+
+			<ul class="dp-eng-phases" id="dp-eng-phases"></ul>
+
+			<div class="dp-eng-rec-actions" id="dp-eng-rec-actions">
+				<button type="button" class="dp-eng-btn" id="dp-eng-rec-start">Nagraj film (tylna kamera + lampa)</button>
+				<label class="dp-eng-btn2 dp-eng-file">Użyj aparatu telefonu (macro/4K)<input type="file" accept="video/*" capture="environment" data-video-file="native" hidden></label>
+			</div>
+
+			<div class="dp-eng-rec-stage" id="dp-eng-rec-stage" hidden>
+				<div class="dp-eng-video-wrap">
+					<video id="dp-eng-live" playsinline autoplay muted></video>
+				</div>
+				<div class="dp-eng-cue" id="dp-eng-cue" aria-live="polite"></div>
+				<div class="dp-eng-progress"><span id="dp-eng-prog-bar"></span></div>
+				<button type="button" class="dp-eng-btn2" id="dp-eng-rec-stop">Zatrzymaj nagrywanie</button>
+			</div>
+
+			<div id="dp-eng-preview-zone" hidden>
+				<video id="dp-eng-preview" controls playsinline></video>
+				<div class="dp-eng-qc" id="dp-eng-qc"></div>
+				<div id="dp-eng-validation" class="dp-eng-validation"></div>
+				<button type="button" class="dp-eng-btn2" id="dp-eng-retake">Nagraj ponownie</button>
+			</div>
+
+			<p class="dp-eng-note" id="dp-eng-rec-msg"></p>
+			<label class="dp-eng-check"><input type="checkbox" id="dp-eng-v-accept"> Akceptuję ostrzeżenia walidacji (nagranie może być nieczytelne dla lekarza)</label>
+			<div class="dp-eng-nav">
+				<button type="button" class="dp-eng-btn2" data-go="1">Wstecz: wywiad</button>
+				<button type="button" class="dp-eng-btn" id="dp-eng-to-result">Dalej: gabinety</button>
 			</div>
 		</div>
 
 		<div class="dp-eng-card dp-eng-step" data-step="3" hidden>
-			<h3>Wstępna kwalifikacja i gabinety</h3>
+			<h3>Krok 3: Wstępna kwalifikacja i gabinety</h3>
 			<div id="dp-eng-result"></div>
+			<div class="dp-eng-sortbar" id="dp-eng-sortbar" hidden>
+				<label>Sortuj gabinety:
+					<select id="dp-eng-sort">
+						<option value="best">Rekomendowane</option>
+						<option value="distance">Najbliżej</option>
+						<option value="slot">Najszybszy termin</option>
+						<option value="nfz">Z umową NFZ</option>
+						<option value="name">Nazwa (A–Z)</option>
+					</select>
+				</label>
+			</div>
+			<div id="dp-eng-cabs" class="dp-eng-cabs"></div>
+			<div id="dp-eng-cabs-notice" class="dp-eng-note"></div>
 			<div class="dp-eng-nav">
 				<button type="button" class="dp-eng-btn2" data-go="2">Wstecz</button>
 				<button type="button" class="dp-eng-btn" id="dp-eng-to-consent">Wybierz gabinet i przekaż dossier</button>
@@ -1820,8 +1953,8 @@ function dp_engine01_render() {
 		</div>
 
 		<div class="dp-eng-card dp-eng-step" data-step="4" hidden>
-			<h3>Zgody i przekazanie dossier</h3>
-			<p class="dp-eng-note">Nagranie, klatki i wywiad trafią wyłącznie do wybranego gabinetu. Retencja: 30 dni, potem automatyczne usunięcie. Nagranie jest wysyłane dopiero po kliknięciu „Wyślij dossier”.</p>
+			<h3>Krok 4: Zgody i przekazanie dossier</h3>
+			<p class="dp-eng-note">Nagranie, poster i wywiad trafią wyłącznie do wybranego gabinetu. Retencja: 30 dni, potem automatyczne usunięcie. Nagranie jest wysyłane dopiero po kliknięciu „Wyślij dossier”.</p>
 			<form id="dp-eng-consent" class="dp-eng-form" onsubmit="return false;">
 				<label class="dp-eng-full">Gabinet
 					<select name="clinic" id="dp-eng-clinic" required></select>
@@ -1833,7 +1966,7 @@ function dp_engine01_render() {
 				</div>
 				<div class="dp-eng-hp" aria-hidden="true"><label>Strona www <input type="text" name="dp_hp" tabindex="-1" autocomplete="off"></label></div>
 				<label class="dp-eng-check"><input type="checkbox" name="consent_contact" value="1" required> <span><strong>Zgoda 1 (kontakt):</strong> zgadzam się na kontakt telefoniczny lub e-mail w sprawie tego zgłoszenia.</span></label>
-				<label class="dp-eng-check"><input type="checkbox" name="consent_photos" value="1" required> <span><strong>Zgoda 2 (nagranie i dossier):</strong> zgadzam się na przesłanie nagrania, klatek i opisu wyłącznie do wybranego gabinetu (dane zdrowotne — art. 9 RODO).</span></label>
+				<label class="dp-eng-check"><input type="checkbox" name="consent_photos" value="1" required> <span><strong>Zgoda 2 (nagranie i dossier):</strong> zgadzam się na przesłanie nagrania i opisu wyłącznie do wybranego gabinetu (dane zdrowotne — art. 9 RODO).</span></label>
 				<p class="dp-eng-note">Zgody możesz wycofać i zażądać usunięcia dossier — skontaktuj się z DentPilot.pl.</p>
 			</form>
 			<div class="dp-eng-nav">
@@ -1843,11 +1976,18 @@ function dp_engine01_render() {
 			<div id="dp-eng-final"></div>
 		</div>
 
+		<div class="dp-eng-gmodal" id="dp-eng-gmodal" hidden>
+			<div class="dp-eng-gmodal-box">
+				<div class="dp-eng-gmodal-head"><strong>Opinie Google</strong><button type="button" class="dp-eng-btn2" id="dp-eng-gmodal-close">Zamknij</button></div>
+				<iframe id="dp-eng-gmap" title="Opinie Google" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+				<p class="dp-eng-note">Treść mapy i opinii ładuje się bezpośrednio z Google dopiero po kliknięciu — DentPilot nie pobiera ani nie zapisuje ocen.</p>
+			</div>
+		</div>
+
 		<style>
 		html.dp-eng-lock, html.dp-eng-lock body{overflow:hidden!important}
 		.dp-eng-launch{text-align:center;margin:10px 0}
 		.dp-eng-cta{background:#0284c7;color:#fff;border:0;border-radius:12px;padding:16px 28px;font-weight:800;font-size:18px;cursor:pointer;min-height:52px}
-		.dp-eng-cta:hover{background:#0369a1}
 		.dp-eng-launch-note{font-size:13px;color:#5a7184;margin:8px 0 0}
 		.dp-eng{position:fixed;inset:0;z-index:99999;background:#f4f8fb;overflow-y:auto;-webkit-overflow-scrolling:touch;color:#0f2a44;font-family:inherit;padding-bottom:env(safe-area-inset-bottom)}
 		.dp-eng[hidden]{display:none!important}
@@ -1861,22 +2001,25 @@ function dp_engine01_render() {
 		.dp-eng h4{margin:16px 0 6px;font-size:15px}
 		.dp-eng-list{margin:0 0 14px 18px;padding:0;font-size:14px;line-height:1.6}
 		.dp-eng-note{font-size:13px;color:#5a7184;margin:6px 0}
-		.dp-eng-tips{font-size:13px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:8px 10px;margin:8px 0}
 		.dp-eng-desktop{background:#f8fafc;border:1px dashed #94a3b8;border-radius:10px;padding:12px;margin:10px 0;text-align:center}
 		.dp-eng-qr canvas{width:190px;height:190px;max-width:60vw;background:#fff;border-radius:8px}
+		.dp-eng-phases{margin:8px 0;padding:0 0 0 18px;font-size:13px;color:#334155;line-height:1.5}
+		.dp-eng-phases li.done{color:#166534;text-decoration:line-through}
+		.dp-eng-phases li.active{color:#0f2a44;font-weight:700}
 		.dp-eng-rec-actions{display:flex;flex-direction:column;gap:8px;align-items:stretch}
-		.dp-eng-rec-tools{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
 		.dp-eng-rec-stage{background:#0b1220;border-radius:10px;padding:8px}
-		.dp-eng-rec-stage.dp-eng-light{background:#ffffff}
 		.dp-eng-video-wrap{background:#000;border-radius:8px;overflow:hidden;display:flex;justify-content:center}
 		.dp-eng-video-wrap video{width:100%;max-height:52vh;object-fit:cover}
-		.dp-eng-video-wrap video.dp-eng-mirror{transform:scaleX(-1)}
 		.dp-eng-cue{min-height:42px;color:#fff;font-size:14px;font-weight:600;text-align:center;padding:8px 4px;line-height:1.35}
-		.dp-eng-rec-stage.dp-eng-light .dp-eng-cue{color:#0f2a44}
+		.dp-eng-progress{height:6px;background:#1e293b;border-radius:4px;overflow:hidden;margin:4px 0 8px}
+		.dp-eng-progress span{display:block;height:100%;width:0;background:#38bdf8}
 		#dp-eng-preview{width:100%;max-height:52vh;border-radius:8px;background:#000}
 		.dp-eng-qc{font-size:13px;margin:8px 0;color:#64748b}
 		.dp-eng-qc.ok{color:#166534}
 		.dp-eng-qc.warn{color:#92400e}
+		.dp-eng-validation{font-size:13px;margin:6px 0}
+		.dp-eng-validation .v-ok{color:#166534}
+		.dp-eng-validation .v-bad{color:#b91c1c;font-weight:700}
 		.dp-eng-btn{background:#0284c7;color:#fff;border:0;border-radius:10px;padding:14px 18px;font-weight:700;font-size:16px;cursor:pointer;min-height:48px}
 		.dp-eng-btn:hover{background:#0369a1}
 		.dp-eng-btn[disabled]{opacity:.5;cursor:not-allowed}
@@ -1898,7 +2041,6 @@ function dp_engine01_render() {
 		.dp-eng-city-input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #cbd8e3;border-radius:10px;font-size:16px;background:#fafcfe}
 		.dp-eng-city-list{margin-top:6px;border:1px solid #cbd8e3;border-radius:10px;overflow:hidden;background:#fff}
 		.dp-eng-city-item{display:block;width:100%;text-align:left;background:#fff;border:0;border-bottom:1px solid #eef2f7;padding:12px 14px;font-size:15px;color:#0f2a44;cursor:pointer}
-		.dp-eng-city-item:last-child{border-bottom:0}
 		.dp-eng-city-item:hover{background:#f1f7fd}
 		.dp-eng-grid{display:grid;grid-template-columns:1fr;gap:10px;margin:10px 0}
 		.dp-eng-form label{display:block;font-weight:600;font-size:13px;color:#334155;margin-bottom:6px}
@@ -1909,16 +2051,29 @@ function dp_engine01_render() {
 		.dp-eng-check input{width:20px;height:20px;margin-top:1px;flex:0 0 auto}
 		.dp-eng-hp{position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden}
 		.dp-eng-alert{background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:14px;color:#991b1b;font-size:14px}
-		.dp-eng-alert ul{margin:8px 0 0 18px}
 		.dp-eng-ok{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:14px;color:#166534;font-size:14px}
 		.dp-eng-err{color:#b91c1c;font-weight:600;font-size:14px}
 		.dp-eng-summary{background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px;font-size:14px}
 		.dp-eng-summary p{margin:4px 0}
+		.dp-eng-sortbar{margin:10px 0;font-size:14px}
+		.dp-eng-sortbar select{padding:8px;border:1px solid #cbd8e3;border-radius:8px;font-size:15px;background:#fafcfe}
 		.dp-eng-cabs{display:grid;gap:10px}
 		.dp-eng-cab{border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;font-size:14px;background:#fff}
+		.dp-eng-cab.is-sel{border-color:#0284c7;box-shadow:0 0 0 1px #0284c7}
 		.dp-eng-cab p{margin:3px 0;color:#475569}
 		.dp-eng-cab-name{font-weight:700;font-size:15px;color:#0284c7;text-decoration:none}
-		@media(min-width:700px){.dp-eng-grid{grid-template-columns:1fr 1fr}.dp-eng-rec-actions{flex-direction:row;flex-wrap:wrap;align-items:center}.dp-eng-rec-tools{justify-content:flex-start}}
+		.dp-eng-badges{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}
+		.dp-eng-badge{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#eef4fa;color:#0f2a44}
+		.dp-eng-badge.nfz{background:#dcfce7;color:#166534}
+		.dp-eng-badge.promo{background:#fff7ed;color:#9a3412}
+		.dp-eng-badge.decl{background:#e0f2fe;color:#075985}
+		.dp-eng-gmodal{position:fixed;inset:0;z-index:100000;background:rgba(15,42,68,.65);display:flex;align-items:center;justify-content:center;padding:12px}
+		.dp-eng-gmodal[hidden]{display:none!important}
+		.dp-eng-gmodal-box{background:#fff;border-radius:14px;width:100%;max-width:760px;max-height:88vh;display:flex;flex-direction:column;overflow:hidden}
+		.dp-eng-gmodal-head{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid #e2e8f0}
+		.dp-eng-gmodal iframe{width:100%;flex:1;min-height:420px;border:0}
+		.dp-eng-gmodal p{padding:8px 14px;margin:0}
+		@media(min-width:700px){.dp-eng-grid{grid-template-columns:1fr 1fr}.dp-eng-rec-actions{flex-direction:row;flex-wrap:wrap;align-items:center}}
 		@media(max-width:699px){.dp-eng-body{padding:10px 10px 30px}}
 
 		</style>
@@ -1933,7 +2088,7 @@ function dp_engine01_render() {
 			var NONCE = root.getAttribute('data-nonce');
 			var steps = root.querySelectorAll('.dp-eng-step');
 			var isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
-			var state = { media: null, result: null, lat: null, lon: null, city: '', cityLabel: '', session: '', qrDone: false, qrUrl: '' };
+			var state = { media: null, result: null, cabinets: [], sort: 'best', lat: null, lon: null, city: '', cityLabel: '', session: '', qrDone: false, qrUrl: '', scenarioId: 'ogolny', scenario: null, selfChecks: [] };
 
 			function randCode(len) {
 				var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -1986,7 +2141,7 @@ function dp_engine01_render() {
 			/* DP-QC-END */
 
 			function qcLabel(code) {
-				var map = { ciemne: 'zbyt ciemne', przeswietlone: 'prześwietlone', nieostre: 'nieostre', rozdzielczosc: 'za niska rozdzielczość', brak_danych: 'brak danych', nieczytelne: 'nieczytelne' };
+				var map = { ciemne: 'zbyt ciemne', przeswietlone: 'prześwietlone', nieostre: 'nieostre', rozdzielczosc: 'za niska rozdzielczość', brak_danych: 'brak danych', nieczytelne: 'nieczytelne', za_krotkie: 'za krótkie', fazy: 'nie wszystkie fazy' };
 				return map[code] || code;
 			}
 
@@ -2247,6 +2402,9 @@ function dp_engine01_render() {
 					speechSynthesis.speak(u);
 				} catch (e) {}
 			}
+			function speechStop() {
+				try { if (window.speechSynthesis) { speechSynthesis.cancel(); } } catch (e) {}
+			}
 			function vibrate(pattern) {
 				try { if (navigator.vibrate) { navigator.vibrate(pattern); } } catch (e) {}
 			}
@@ -2272,12 +2430,13 @@ function dp_engine01_render() {
 				Array.prototype.forEach.call(steps, function (s) {
 					s.hidden = parseInt(s.getAttribute('data-step'), 10) !== n;
 				});
-				if (n !== 1) { stopCapture(); }
-				if (n === 1) {
+				if (n !== 2) { stopCapture(); }
+				if (n === 1 && !state.city) { locate(); }
+				if (n === 2) {
 					var desk = document.getElementById('dp-eng-desktop');
 					if (desk && !isTouch) { desk.hidden = false; ensureQr(); }
+					renderScenario();
 				}
-				if (n === 2 && !state.city) { locate(); }
 				if (root.scrollTo) { root.scrollTo(0, 0); }
 			}
 			function openOverlay(n) {
@@ -2297,12 +2456,8 @@ function dp_engine01_render() {
 					try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { location.hash = ''; }
 				}
 			}
-			function speechStop() {
-				try { if (window.speechSynthesis) { speechSynthesis.cancel(); } } catch (e) {}
-			}
-
 			if (launch) {
-				launch.addEventListener('click', function () { openOverlay(state.media ? 2 : 1); });
+				launch.addEventListener('click', function () { openOverlay(state.city ? 1 : 0); });
 			}
 			document.getElementById('dp-eng-close').addEventListener('click', closeOverlay);
 			document.addEventListener('keydown', function (e) {
@@ -2313,25 +2468,161 @@ function dp_engine01_render() {
 			});
 			if (urlSession) { setTimeout(function () { openOverlay(1); }, 250); }
 
+			var SCENARIOS = {
+				bol_zeba: {
+					title: 'Nagranie: ząb, który boli',
+					intro: 'Nagrywamy 25–30 s. Trzymaj telefon 20–30 cm od ust, tylną kamerą, z włączoną lampą. Mówimy Ci, co robić.',
+					min: 22, max: 34,
+					phases: [
+						[0, 'Trzymaj telefon 20 do 30 centymetrów od ust. Włącz lampę.'],
+						[3000, 'Otwórz usta. Pokaż ząb, który boli — najpierw z przodu.'],
+						[7000, 'Wskaż palcem ząb, który boli.'],
+						[10000, 'Przesuń telefon na bok — pokaż ten ząb z boku.'],
+						[14000, 'Podnieś palcem wargę i pokaż dziąsło przy tym zębie.'],
+						[18000, 'Przesuń na drugą stronę i pokaż zęby dla porównania.'],
+						[22000, 'Prawie gotowe — przytrzymaj jeszcze chwilę.']
+					],
+					checks: ['Udało się pokazać ząb, który boli', 'Widać dziąsło przy tym zębie']
+				},
+				kanalowe_ropien: {
+					title: 'Nagranie: kanałowe / ropień',
+					intro: 'Nagrywamy 25–30 s. Pokaż miejsce, które boli lub jest obrzęknięte, oraz okolicę gardła i szyi.',
+					min: 22, max: 34,
+					phases: [
+						[0, 'Telefon 20 do 30 centymetrów od ust. Włącz lampę.'],
+						[3000, 'Pokaż ząb i dziąsło, które są najbardziej zmienione.'],
+						[7000, 'Wskaż palcem to miejsce.'],
+						[10000, 'Przesuń na bok — pokaż obrzęk lub dziąsło z boku.'],
+						[14000, 'Otwórz szeroko usta i powiedz A — pokaż gardło.'],
+						[18000, 'Opuść telefon i pokaż brodę oraz szyję z obu stron.'],
+						[22000, 'Prawie gotowe — przytrzymaj jeszcze chwilę.']
+					],
+					checks: ['Pokazano zmienione miejsce', 'Pokazano gardło lub okolicę szyi']
+				},
+				dziasla: {
+					title: 'Nagranie: dziąsła',
+					intro: 'Nagrywamy 20–25 s. Pokaż dziąsła z przodu i z boków — możesz pomóc sobie palcem.',
+					min: 18, max: 28,
+					phases: [
+						[0, 'Telefon 20 do 30 centymetrów od ust. Włącz lampę.'],
+						[3000, 'Odsłoń palcem wargę i pokaż dziąsła z przodu.'],
+						[7000, 'Przesuń palcem wzdłuż dziąseł w prawą stronę.'],
+						[11000, 'Teraz w lewo.'],
+						[15000, 'Pokaż dziąsło od strony języka, jeśli możesz.'],
+						[19000, 'Prawie gotowe — przytrzymaj jeszcze chwilę.']
+					],
+					checks: ['Pokazano dziąsła z przodu', 'Pokazano dziąsła z obu stron']
+				},
+				ogolny: {
+					title: 'Nagranie: przegląd jamy ustnej',
+					intro: 'Nagrywamy 20–25 s. Pokaż zęby z przodu, z boków i gardło.',
+					min: 18, max: 28,
+					phases: [
+						[0, 'Telefon 20 do 30 centymetrów od ust. Włącz lampę.'],
+						[3000, 'Otwórz usta i pokaż zęby górne i dolne z przodu.'],
+						[7000, 'Przesuń telefon na bok w prawo.'],
+						[10000, 'Teraz na bok w lewo.'],
+						[13000, 'Otwórz szeroko i pokaż gardło.'],
+						[17000, 'Zamknij usta i pokaż uśmiech.'],
+						[20000, 'Prawie gotowe — przytrzymaj jeszcze chwilę.']
+					],
+					checks: ['Pokazano zęby z przodu', 'Pokazano boki i gardło']
+				},
+				brak_zeba: {
+					title: 'Nagranie: brak zęba / implant',
+					intro: 'Nagrywamy 20–25 s. Pokaż miejsce po brakującym zębie i sąsiednie zęby.',
+					min: 18, max: 28,
+					phases: [
+						[0, 'Telefon 20 do 30 centymetrów od ust. Włącz lampę.'],
+						[3000, 'Pokaż miejsce po brakującym zębie z przodu.'],
+						[7000, 'Wskaż palcem lukę po zębie.'],
+						[10000, 'Przesuń na bok — pokaż lukę z profilu.'],
+						[14000, 'Zamknij zęby i pokaż cały łuk.'],
+						[18000, 'Prawie gotowe — przytrzymaj jeszcze chwilę.']
+					],
+					checks: ['Pokazano lukę z przodu i z boku', 'Widać sąsiednie zęby']
+				},
+				proteza: {
+					title: 'Nagranie: proteza / korona / most',
+					intro: 'Nagrywamy 20–25 s. Pokaż protezę lub koronę z przodu i z boków oraz zgryz.',
+					min: 18, max: 28,
+					phases: [
+						[0, 'Telefon 20 do 30 centymetrów od ust. Włącz lampę.'],
+						[3000, 'Pokaż protezę, koronę lub most z przodu.'],
+						[7000, 'Przesuń na bok w prawo.'],
+						[10000, 'Teraz na bok w lewo.'],
+						[13000, 'Zamknij zęby — pokaż zgryz.'],
+						[17000, 'Pokaż okoliczne dziąsła.'],
+						[20000, 'Prawie gotowe — przytrzymaj jeszcze chwilę.']
+					],
+					checks: ['Pokazano protezę lub koronę', 'Widać zgryz']
+				},
+				zgryz: {
+					title: 'Nagranie: zgryz / aparat',
+					intro: 'Nagrywamy 20–25 s. Pokaż zgryz z przodu i z obu boków.',
+					min: 18, max: 28,
+					phases: [
+						[0, 'Telefon 20 do 30 centymetrów od ust. Włącz lampę.'],
+						[3000, 'Zamknij zęby i pokaż zgryz z przodu.'],
+						[7000, 'Obróć głowę — pokaż zgryz z prawego boku.'],
+						[11000, 'Teraz z lewego boku.'],
+						[15000, 'Pokaż zęby dolne bez zwarcia.'],
+						[19000, 'Prawie gotowe — przytrzymaj jeszcze chwilę.']
+					],
+					checks: ['Pokazano zgryz z przodu', 'Pokazano oba boki']
+				},
+				estetyka: {
+					title: 'Nagranie: estetyka / wybielanie',
+					intro: 'Nagrywamy 20–25 s. Najlepiej w świetle dziennym, bez ostrego światła z tyłu.',
+					min: 18, max: 28,
+					phases: [
+						[0, 'Trzymaj telefon 25 do 35 centymetrów od twarzy. Unikaj ostrego światła z tyłu.'],
+						[3000, 'Uśmiechnij się — pokaż zęby w zgryzie.'],
+						[7000, 'Obróć głowę 45 stopni w lewo.'],
+						[10000, 'Teraz 45 stopni w prawo.'],
+						[13000, 'Pokaż zęby górne i dolne osobno.'],
+						[17000, 'Prawie gotowe — przytrzymaj jeszcze chwilę.']
+					],
+					checks: ['Pokazano uśmiech z przodu', 'Pokazano oba profile']
+				},
+
+			};
+
+			function scenarioFor() {
+				var f = document.getElementById('dp-eng-interview');
+				var sym = 'inny';
+				var night = false;
+				try {
+					var s = f.querySelector('input[name="symptom"]:checked');
+					if (s) { sym = s.value; }
+					var n = f.querySelector('input[name="night_pain"]');
+					night = !!(n && n.checked);
+				} catch (e) {}
+				if (sym === 'bol_zeba' && night) { return 'kanalowe_ropien'; }
+				var map = { bol_zeba: 'bol_zeba', kanalowe_ropien: 'kanalowe_ropien', dziasla: 'dziasla', brak_zeba: 'brak_zeba', proteza: 'proteza', zgryz: 'zgryz', estetyka: 'estetyka' };
+				return map[sym] || 'ogolny';
+			}
+			function renderScenario() {
+				state.scenarioId = scenarioFor();
+				state.scenario = SCENARIOS[state.scenarioId] || SCENARIOS.ogolny;
+				var sc = state.scenario;
+				var t = document.getElementById('dp-eng-scn-title');
+				var i = document.getElementById('dp-eng-scn-intro');
+				var ul = document.getElementById('dp-eng-phases');
+				if (t) { t.textContent = 'Krok 2: ' + sc.title; }
+				if (i) { i.textContent = sc.intro; }
+				if (ul) {
+					ul.innerHTML = '';
+					sc.phases.forEach(function (p) {
+						var li = document.createElement('li');
+						li.textContent = p[1];
+						ul.appendChild(li);
+					});
+				}
+			}
+
 			var MIMES = ['video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
-			var MAX_REC_MS = 8500;
-			var rec = { stream: null, recorder: null, chunks: [], timers: [], facing: 'user', torch: false, watch: null, lastSpeak: 0, capturing: false, liveClass: '' };
-			var CUES_FRONT = [
-				[0, 'Otwórz szerzej usta. Pokaż zęby i dziąsła.'],
-				[2000, 'Powoli przesuń telefon w lewo.'],
-				[3500, 'Teraz w prawo.'],
-				[5000, 'Obróć lekko w stronę światła.'],
-				[6500, 'Jeszcze chwilę. Trzy, dwa, jeden. Gotowe.']
-			];
-			var CUES_REAR = [
-				[0, 'Trzymaj telefon piętnaście do dwudziestu centymetrów od ust. Lampa włączona.'],
-				[2000, 'Podnieś telefon trochę wyżej.'],
-				[3200, 'Teraz opuść niżej.'],
-				[4400, 'Przybliż trochę.'],
-				[5600, 'Odsuń trochę.'],
-				[6600, 'Przesuń w lewo. I w prawo.'],
-				[7600, 'Trzy, dwa, jeden. Gotowe.']
-			];
+			var rec = { stream: null, recorder: null, chunks: [], timers: [], torch: false, watch: null, lastSpeak: 0, capturing: false, startAt: 0, maxMs: 30000 };
 
 			function clearTimers() {
 				rec.timers.forEach(function (t) { clearTimeout(t); });
@@ -2353,7 +2644,7 @@ function dp_engine01_render() {
 			}
 			function hideStage() {
 				var st = document.getElementById('dp-eng-rec-stage');
-				if (st) { st.hidden = true; st.className = 'dp-eng-rec-stage'; }
+				if (st) { st.hidden = true; }
 				if (rec.watch) { clearInterval(rec.watch); rec.watch = null; }
 			}
 			function stopCapture() {
@@ -2369,6 +2660,15 @@ function dp_engine01_render() {
 				stopStream();
 				hideStage();
 			}
+			function setTorch(on) {
+				if (!rec.stream) { return; }
+				var track = null;
+				try { track = rec.stream.getVideoTracks()[0]; } catch (e) {}
+				if (!track || !track.applyConstraints) { return; }
+				try { track.applyConstraints({ advanced: [{ torch: !!on }] }); } catch (e) {}
+				rec.torch = !!on;
+			}
+
 			function startRec() {
 				var msg = document.getElementById('dp-eng-rec-msg');
 				if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
@@ -2376,27 +2676,20 @@ function dp_engine01_render() {
 					return;
 				}
 				stopCapture();
-				msg.textContent = 'Uruchamiam kamerę…';
-				var constraints = {
-					video: {
-						facingMode: rec.facing === 'environment' ? { ideal: 'environment' } : { ideal: 'user' },
-						width: { ideal: 1280 },
-						height: { ideal: 720 }
-					},
-					audio: false
-				};
-				navigator.mediaDevices.getUserMedia(constraints).then(function (stream) {
+				msg.textContent = 'Uruchamiam tylną kamerę…';
+				var exact = { video: { facingMode: { exact: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }, audio: false };
+				var loose = { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }, audio: false };
+				navigator.mediaDevices.getUserMedia(exact).catch(function () { return navigator.mediaDevices.getUserMedia(loose); }).then(function (stream) {
 					rec.stream = stream;
 					var live = document.getElementById('dp-eng-live');
 					live.srcObject = stream;
-					live.className = rec.facing === 'user' ? 'dp-eng-mirror' : '';
 					document.getElementById('dp-eng-rec-stage').hidden = false;
 					document.getElementById('dp-eng-rec-actions').hidden = true;
 					document.getElementById('dp-eng-preview-zone').hidden = true;
-					updateTorch();
+					setTorch(true);
 					var mime = pickMime();
 					try {
-						rec.recorder = mime ? new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 2500000 }) : new MediaRecorder(stream);
+						rec.recorder = mime ? new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6000000 }) : new MediaRecorder(stream);
 					} catch (e) {
 						msg.textContent = 'Nie udało się uruchomić nagrywania — użyj „Użyj aparatu telefonu”.';
 						stopStream();
@@ -2408,25 +2701,84 @@ function dp_engine01_render() {
 					rec.recorder.ondataavailable = function (e) { if (e.data && e.data.size) { rec.chunks.push(e.data); } };
 					rec.recorder.onstop = function () { onRecStop(); };
 					msg.textContent = '';
-					speak('Nagrywanie zacznie się za 3 sekundy. Trzymaj telefon piętnaście do dwudziestu centymetrów od ust.');
+					speak('Nagrywanie zacznie się za 3 sekundy. Trzymaj telefon dwadzieścia do trzydziestu centymetrów od ust.');
 					rec.timers.push(setTimeout(beginCapture, 3000));
 				}).catch(function () {
-					msg.textContent = 'Brak dostępu do kamery lub brak zgody. Użyj „Użyj aparatu telefonu” albo wybierz plik wideo.';
+					msg.textContent = 'Brak dostępu do tylnej kamery lub brak zgody. Użyj „Użyj aparatu telefonu” albo wgraj plik wideo.';
 				});
 			}
 			function beginCapture() {
 				if (!rec.recorder) { return; }
 				try { rec.recorder.start(); } catch (e) { return; }
 				rec.capturing = true;
+				rec.startAt = Date.now();
 				vibrate(80);
-				var cues = rec.facing === 'environment' ? CUES_REAR : CUES_FRONT;
-				cues.forEach(function (c) {
-					rec.timers.push(setTimeout(function () { if (rec.capturing) { speak(c[1]); } }, c[0]));
+				var sc = state.scenario || SCENARIOS.ogolny;
+				rec.maxMs = Math.min(45000, (sc.max || 30) * 1000);
+				var lis = document.querySelectorAll('#dp-eng-phases li');
+				sc.phases.forEach(function (p, idx) {
+					rec.timers.push(setTimeout(function () {
+						if (rec.capturing) {
+							speak(p[1]);
+							Array.prototype.forEach.call(lis, function (li, i2) {
+								li.className = i2 < idx ? 'done' : (i2 === idx ? 'active' : '');
+							});
+						}
+					}, p[0]));
 				});
-				var st = document.getElementById('dp-eng-rec-stage');
-				st.className = rec.facing === 'user' ? 'dp-eng-rec-stage dp-eng-light' : 'dp-eng-rec-stage';
-				startWatch();
-				rec.timers.push(setTimeout(function () { stopCapture(); }, MAX_REC_MS));
+				rec.watch = setInterval(watchMetrics, 600);
+				rec.timers.push(setTimeout(function () { stopCapture(); }, rec.maxMs));
+				updateProgress();
+			}
+			function updateProgress() {
+				var bar = document.getElementById('dp-eng-prog-bar');
+				if (!bar || !rec.capturing) { return; }
+				var pct = Math.min(100, Math.round(((Date.now() - rec.startAt) / rec.maxMs) * 100));
+				bar.style.width = pct + '%';
+			}
+			function watchMetrics() {
+				updateProgress();
+				var live = document.getElementById('dp-eng-live');
+				if (!live || !live.videoWidth) { return; }
+				var c = document.createElement('canvas');
+				c.width = 64;
+				c.height = 36;
+				var ctx = c.getContext('2d');
+				try { ctx.drawImage(live, 0, 0, 64, 36); } catch (e) { return; }
+				var d;
+				try { d = ctx.getImageData(0, 0, 64, 36).data; } catch (e) { return; }
+				var n = 64 * 36;
+				var sum = 0;
+				var tooth = 0;
+				var gray = new Float32Array(n);
+				for (var i = 0, p = 0; i < n; i++, p += 4) {
+					var r = d[p], g = d[p + 1], b = d[p + 2];
+					var l = 0.299 * r + 0.587 * g + 0.114 * b;
+					gray[i] = l;
+					sum += l;
+					var mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+					var sat = mx ? (mx - mn) / mx : 0;
+					if (l > 140 && sat < 0.28) { tooth++; }
+				}
+				var luma = sum / n;
+				var lapSum = 0, lapSq = 0, cnt = 0;
+				for (var y = 1; y < 35; y++) {
+					for (var x = 1; x < 63; x++) {
+						i = y * 64 + x;
+						var lap = 4 * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - 64] - gray[i + 64];
+						lapSum += lap; lapSq += lap * lap; cnt++;
+					}
+				}
+				var mean = lapSum / cnt;
+				var sharp = lapSq / cnt - mean * mean;
+				var toothRatio = tooth / n;
+				var elapsed = Date.now() - rec.startAt;
+				var now = Date.now();
+				if (now - rec.lastSpeak < 3500) { return; }
+				if (luma < 45) { rec.lastSpeak = now; speak('Ciemno. Włącz lampę lub obróć się w stronę światła.'); }
+				else if (luma > 215) { rec.lastSpeak = now; speak('Za jasno. Odsuń się od okna.'); }
+				else if (sharp < 20) { rec.lastSpeak = now; speak('Obraz jest rozmyty. Przytrzymaj telefon nieruchomo przez chwilę.'); }
+				else if (elapsed > 5000 && toothRatio < 0.03) { rec.lastSpeak = now; speak('Przybliż telefon — zęby powinny wypełniać środek kadru.'); }
 			}
 			function onRecStop() {
 				var msg = document.getElementById('dp-eng-rec-msg');
@@ -2443,92 +2795,19 @@ function dp_engine01_render() {
 				}
 				processVideo(blob, 'browser');
 			}
-
-			function startWatch() {
-				var live = document.getElementById('dp-eng-live');
-				var c = document.createElement('canvas');
-				c.width = 64;
-				c.height = 36;
-				var ctx = c.getContext('2d');
-				rec.lastSpeak = 0;
-				rec.watch = setInterval(function () {
-					if (!rec.capturing || !live || !live.videoWidth) { return; }
-					try { ctx.drawImage(live, 0, 0, 64, 36); } catch (e) { return; }
-					var d;
-					try { d = ctx.getImageData(0, 0, 64, 36).data; } catch (e) { return; }
-					var sum = 0;
-					for (var i = 0; i < d.length; i += 4) { sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; }
-					var luma = sum / (64 * 36);
-					var now = Date.now();
-					if (now - rec.lastSpeak < 2500) { return; }
-					if (luma < 45) { rec.lastSpeak = now; speak('Ciemno. Włącz lampę lub obróć się w stronę światła.'); }
-					else if (luma > 215) { rec.lastSpeak = now; speak('Za jasno. Odsuń się od okna.'); }
-				}, 500);
-			}
-
-			function updateTorch() {
-				var btn = document.getElementById('dp-eng-torch');
-				btn.disabled = true;
-				btn.textContent = 'Lampa';
-				rec.torch = false;
-				if (!rec.stream) { return; }
-				var track = null;
-				try { track = rec.stream.getVideoTracks()[0]; } catch (e) {}
-				if (!track || !track.getCapabilities) { return; }
-				var caps = null;
-				try { caps = track.getCapabilities(); } catch (e) {}
-				if (caps && caps.torch) { btn.disabled = false; }
-			}
-			document.getElementById('dp-eng-torch').addEventListener('click', function () {
-				if (!rec.stream) { return; }
-				var track = null;
-				try { track = rec.stream.getVideoTracks()[0]; } catch (e) {}
-				if (!track || !track.applyConstraints) { return; }
-				var btn = this;
-				rec.torch = !rec.torch;
-				try {
-					track.applyConstraints({ advanced: [{ torch: rec.torch }] }).then(function () {
-						btn.textContent = rec.torch ? 'Lampa: wł.' : 'Lampa';
-					}).catch(function () {
-						rec.torch = false;
-						btn.textContent = 'Lampa';
-					});
-				} catch (e) {
-					rec.torch = false;
-				}
-			});
-			document.getElementById('dp-eng-cam-flip').addEventListener('click', function () {
-				if (rec.capturing) { return; }
-				rec.facing = rec.facing === 'user' ? 'environment' : 'user';
-				this.textContent = 'Kamera: ' + (rec.facing === 'user' ? 'przednia' : 'tylna');
-				if (rec.stream) { startRec(); }
-			});
 			document.getElementById('dp-eng-rec-start').addEventListener('click', startRec);
 			document.getElementById('dp-eng-rec-stop').addEventListener('click', function () { stopCapture(); });
-
 			Array.prototype.forEach.call(document.querySelectorAll('#dp-eng input[type="file"][data-video-file]'), function (inp) {
 				inp.addEventListener('change', function () {
 					var f = inp.files && inp.files[0];
 					if (!f) { return; }
 					var src = inp.getAttribute('data-video-file') || 'upload';
 					if (src === 'native') {
-						speak('Nagraj 8 do 10 sekund. Trzymaj telefon piętnaście do dwudziestu centymetrów od ust i powoli przesuwaj w lewo i w prawo.');
+						speak('Nagraj 20 do 30 sekund. Trzymaj telefon dwadzieścia do trzydziestu centymetrów od ust i pokazuj to, co mówią wskazówki.');
 					}
 					processVideo(f, src);
 					inp.value = '';
 				});
-			});
-			document.getElementById('dp-eng-copy').addEventListener('click', function () {
-				var url = state.qrUrl || '';
-				var btn = this;
-				if (navigator.clipboard && navigator.clipboard.writeText) {
-					navigator.clipboard.writeText(url).then(function () {
-						btn.textContent = 'Skopiowano';
-						setTimeout(function () { btn.textContent = 'Kopiuj link'; }, 1500);
-					});
-				} else {
-					window.prompt('Skopiuj link:', url);
-				}
 			});
 
 			function seekTo(v, t) {
@@ -2547,7 +2826,7 @@ function dp_engine01_render() {
 			}
 			function processVideo(blob, source) {
 				var msg = document.getElementById('dp-eng-rec-msg');
-				msg.textContent = 'Przetwarzam nagranie (QC)…';
+				msg.textContent = 'Analizuję nagranie (kontrola jakości)…';
 				document.getElementById('dp-eng-preview-zone').hidden = true;
 				var url = URL.createObjectURL(blob);
 				var v = document.createElement('video');
@@ -2557,30 +2836,30 @@ function dp_engine01_render() {
 				v.src = url;
 				v.addEventListener('loadedmetadata', function () {
 					var dur = isFinite(v.duration) ? v.duration : 0;
-					if (dur && dur < 2.5) {
-						msg.textContent = 'Nagranie jest za krótkie (min. 3 s). Nagraj ponownie.';
+					if (dur && dur < 5) {
+						msg.textContent = 'Nagranie jest za krótkie. Nagraj ponownie wg wskazówek.';
 						URL.revokeObjectURL(url);
 						return;
 					}
-					collectFrames(v, url, blob, source, dur);
+					sampleVideo(v, url, blob, source, dur);
 				});
 				v.addEventListener('error', function () {
 					msg.textContent = 'Nie udało się odczytać nagrania — spróbuj ponownie.';
 					URL.revokeObjectURL(url);
 				});
 			}
-			function collectFrames(v, url, blob, source, dur) {
+			function sampleVideo(v, url, blob, source, dur) {
 				var W = v.videoWidth || 640;
 				var H = v.videoHeight || 480;
-				var times = [];
-				var maxT = Math.max(0.3, (dur || 8) - 0.2);
-				for (var t = 0.2; t < maxT && times.length < 20; t += 0.5) { times.push(Math.round(t * 10) / 10); }
-				var results = [];
+				var n = 6;
+				var samples = [];
 				var idx = 0;
-				function step() {
-					if (idx >= times.length) { finalizeMedia(url, blob, source, dur || 0, W, H, results); return; }
-					var tt = times[idx++];
-					seekTo(v, tt).then(function () {
+				function next() {
+					if (idx >= n) { capturePoster(v, url, blob, source, dur, W, H, samples); return; }
+					var frac = n > 1 ? (idx / (n - 1)) : 0.5;
+					var t = Math.max(0.2, Math.min(dur - 0.2, 0.3 + (dur - 0.6) * frac));
+					idx++;
+					seekTo(v, t).then(function () {
 						var cw = v.videoWidth || W;
 						var ch = v.videoHeight || H;
 						var c = document.createElement('canvas');
@@ -2595,46 +2874,41 @@ function dp_engine01_render() {
 						try { small.getContext('2d').drawImage(c, 0, 0, sc, sh); } catch (e) {}
 						var qc = { ok: true, brightness: 0, sharpness: 0, issues: [] };
 						try { qc = dpQcScore(small.getContext('2d').getImageData(0, 0, sc, sh).data, sc, sh, cw, ch); } catch (e) {}
-						if (c.toBlob) {
-							c.toBlob(function (b) { results.push({ t: tt, qc: qc, blob: b }); step(); }, 'image/jpeg', 0.85);
-						} else {
-							results.push({ t: tt, qc: qc, blob: null });
-							step();
-						}
+						samples.push({ t: Math.round(t * 10) / 10, qc: qc });
+						next();
 					});
 				}
-				step();
+				next();
 			}
-			function finalizeMedia(url, blob, source, dur, W, H, results) {
+			function capturePoster(v, url, blob, source, dur, W, H, samples) {
+				var best = samples[0];
+				samples.forEach(function (s) {
+					if (s.qc.ok && !best.qc.ok) { best = s; } else if (s.qc.ok === best.qc.ok && s.qc.sharpness > best.qc.sharpness) { best = s; }
+				});
+				seekTo(v, best.t).then(function () {
+					var cw = v.videoWidth || W;
+					var ch = v.videoHeight || H;
+					var c = document.createElement('canvas');
+					c.width = cw;
+					c.height = ch;
+					try { c.getContext('2d').drawImage(v, 0, 0, cw, ch); } catch (e) {}
+					var done = function (b) { finalizeMedia(url, blob, source, dur, cw, ch, samples, b, best.t); };
+					if (c.toBlob) { c.toBlob(done, 'image/jpeg', 0.85); } else { done(null); }
+				});
+			}
+			function finalizeMedia(url, blob, source, dur, W, H, samples, posterBlob, posterT) {
 				var msg = document.getElementById('dp-eng-rec-msg');
-				var valid = results.filter(function (r) { return r.blob; });
-				if (!valid.length) {
-					msg.textContent = 'Nie udało się wybrać klatek z nagrania — nagraj ponownie.';
+				if (!posterBlob) {
+					msg.textContent = 'Nie udało się zapisać podglądu nagrania — spróbuj ponownie.';
 					URL.revokeObjectURL(url);
 					return;
 				}
-				var okFrames = valid.filter(function (r) { return r.qc.ok; });
-				var qcOk = okFrames.length >= Math.ceil(valid.length / 2);
+				var okCount = 0;
 				var issues = [];
-				valid.forEach(function (r) {
-					(r.qc.issues || []).forEach(function (is) { if (issues.indexOf(is) === -1) { issues.push(is); } });
+				samples.forEach(function (s) {
+					if (s.qc.ok) { okCount++; }
+					(s.qc.issues || []).forEach(function (is) { if (issues.indexOf(is) === -1) { issues.push(is); } });
 				});
-				if (!qcOk && issues.length === 0) { issues.push('nieczytelne'); }
-				var scored = valid.slice().sort(function (a, b) {
-					return ((b.qc.ok ? 1 : 0) - (a.qc.ok ? 1 : 0)) || (b.qc.sharpness - a.qc.sharpness);
-				});
-				var poster = scored[0];
-				var chosen = [];
-				for (var i = 0; i < scored.length && chosen.length < 5; i++) {
-					var cand = scored[i];
-					if (cand === poster) { continue; }
-					var far = true;
-					for (var j = 0; j < chosen.length; j++) {
-						if (Math.abs(chosen[j].t - cand.t) < 0.8) { far = false; break; }
-					}
-					if (far) { chosen.push(cand); }
-				}
-				chosen.sort(function (a, b) { return a.t - b.t; });
 				var dDur = Math.round(dur * 10) / 10;
 				state.media = {
 					blob: blob,
@@ -2644,16 +2918,48 @@ function dp_engine01_render() {
 					duration: dDur,
 					width: W,
 					height: H,
-					posterBlob: poster.blob,
-					frames: chosen,
+					posterBlob: posterBlob,
+					posterT: posterT,
 					qc: {
-						ok: qcOk,
+						ok: okCount >= Math.ceil(samples.length / 2),
 						issues: issues,
 						duration: dDur,
-						frames: valid.map(function (r) { return { t: r.t, brightness: r.qc.brightness, sharpness: r.qc.sharpness, ok: r.qc.ok }; })
+						samples: samples.map(function (s) { return { t: s.t, brightness: s.qc.brightness, sharpness: s.qc.sharpness, ok: s.qc.ok }; })
 					}
 				};
 				showPreview();
+			}
+			function renderValidation() {
+				var m = state.media;
+				var sc = state.scenario || SCENARIOS.ogolny;
+				var box = document.getElementById('dp-eng-validation');
+				if (!box || !m) { return; }
+				box.innerHTML = '';
+				var durOk = m.duration >= sc.min;
+				box.appendChild(el('div', durOk ? 'v-ok' : 'v-bad', (durOk ? 'Czas: OK' : 'Za krótkie nagranie') + ' — ' + m.duration + ' s (zalecane min. ' + sc.min + ' s)'));
+				box.appendChild(el('div', m.qc.ok ? 'v-ok' : 'v-bad', m.qc.ok ? 'Jakość techniczna: OK' : 'Jakość — popraw: ' + m.qc.issues.map(qcLabel).join(', ')));
+				box.appendChild(el('p', 'dp-eng-note', 'Potwierdź, co udało się pokazać (zaznacz):'));
+				state.selfChecks = [];
+				(sc.checks || []).forEach(function (txt, idx) {
+					var lab = el('label', 'dp-eng-check');
+					var cb = document.createElement('input');
+					cb.type = 'checkbox';
+					cb.id = 'dp-eng-self-' + idx;
+					lab.appendChild(cb);
+					lab.appendChild(el('span', '', txt));
+					box.appendChild(lab);
+					state.selfChecks.push(cb);
+				});
+			}
+			function validationState() {
+				var m = state.media;
+				var sc = state.scenario || SCENARIOS.ogolny;
+				var selfOk = true;
+				(state.selfChecks || []).forEach(function (cb) { if (!cb.checked) { selfOk = false; } });
+				var durOk = m.duration >= sc.min;
+				var phasesOk = m.duration >= sc.min * 0.9;
+				var qcOk = !!m.qc.ok;
+				return { ok: durOk && qcOk && selfOk && phasesOk, durOk: durOk, qcOk: qcOk, selfOk: selfOk, phasesOk: phasesOk, issues: m.qc.issues || [] };
 			}
 			function showPreview() {
 				var m = state.media;
@@ -2662,25 +2968,27 @@ function dp_engine01_render() {
 				vid.src = m.url;
 				try { vid.load(); } catch (e) {}
 				zone.hidden = false;
-				document.getElementById('dp-eng-rec-actions').hidden = true;
+				document.getElementById('dp-eng-rec-actions').hidden = false;
 				document.getElementById('dp-eng-rec-msg').textContent = '';
 				var qbox = document.getElementById('dp-eng-qc');
 				qbox.className = 'dp-eng-qc ' + (m.qc.ok ? 'ok' : 'warn');
 				if (m.qc.ok) {
-					qbox.textContent = 'QC OK — ' + m.duration + ' s, ' + m.width + '×' + m.height + ', klatek: ' + (m.frames.length + 1);
+					qbox.textContent = 'Kontrola jakości: OK — ' + m.duration + ' s, ' + m.width + '×' + m.height + (m.mime.indexOf('webm') > -1 ? ' (WebM)' : '');
 				} else {
-					qbox.textContent = 'QC: ' + m.qc.issues.map(qcLabel).join(', ') + ' — popraw nagranie lub zaakceptuj ostrzeżenia';
+					qbox.textContent = 'Kontrola jakości: ' + m.qc.issues.map(qcLabel).join(', ');
 				}
-				if (m.mime && m.mime.indexOf('webm') > -1) {
-					document.getElementById('dp-eng-rec-msg').textContent = 'Nagranie zapisane w WebM — na iPhonie wideo może się nie odtworzyć (poster i klatki będą dostępne).';
-				}
+				renderValidation();
 			}
 			document.getElementById('dp-eng-retake').addEventListener('click', function () {
 				if (state.media && state.media.url) { try { URL.revokeObjectURL(state.media.url); } catch (e) {} }
 				state.media = null;
+				state.selfChecks = [];
 				document.getElementById('dp-eng-preview-zone').hidden = true;
 				document.getElementById('dp-eng-rec-actions').hidden = false;
 				document.getElementById('dp-eng-qc').textContent = '';
+				document.getElementById('dp-eng-validation').innerHTML = '';
+				document.getElementById('dp-eng-v-accept').checked = false;
+				renderScenario();
 			});
 
 			function setCity(slug, label, note) {
@@ -2721,7 +3029,6 @@ function dp_engine01_render() {
 					setCityStatus('Brak zgody na lokalizację — wpisz miasto poniżej');
 				}, { timeout: 5000, maximumAge: 300000 });
 			}
-
 			var cityTimer = null;
 			var cityQ = document.getElementById('dp-eng-city-q');
 			if (cityQ) {
@@ -2760,25 +3067,27 @@ function dp_engine01_render() {
 					}, 250);
 				});
 			}
-
 			var pain = document.getElementById('dp-eng-pain');
 			if (pain) {
 				pain.addEventListener('input', function () {
 					document.getElementById('dp-eng-pain-val').textContent = pain.value;
 				});
 			}
-			document.getElementById('dp-eng-media-next').addEventListener('click', function () {
-				if (!state.media) {
-					alert('Najpierw nagraj film (albo wgraj plik wideo).');
+			document.getElementById('dp-eng-to-rec').addEventListener('click', function () {
+				var cityInp = document.getElementById('dp-eng-city');
+				if (!cityInp || !cityInp.value) {
+					alert('Wybierz miasto (wpisz min. 2 znaki i wybierz z listy).');
 					return;
 				}
-				if (state.media.qc && !state.media.qc.ok && !document.getElementById('dp-eng-qc-accept').checked) {
-					alert('Nagranie ma ostrzeżenia QC. Popraw nagranie lub zaznacz akceptację ostrzeżeń QC.');
-					return;
-				}
+				state.media = null;
+				state.selfChecks = [];
+				document.getElementById('dp-eng-preview-zone').hidden = true;
+				document.getElementById('dp-eng-rec-actions').hidden = false;
+				document.getElementById('dp-eng-validation').innerHTML = '';
+				document.getElementById('dp-eng-qc').textContent = '';
+				document.getElementById('dp-eng-v-accept').checked = false;
 				show(2);
 			});
-
 			function interviewData() {
 				var fd = new FormData(document.getElementById('dp-eng-interview'));
 				fd.append('action', 'dp_engine01_triage');
@@ -2789,18 +3098,27 @@ function dp_engine01_render() {
 				}
 				return fd;
 			}
-
-			var triageBtn = document.getElementById('dp-eng-triage');
-			triageBtn.addEventListener('click', function () {
-				var cityInp = document.getElementById('dp-eng-city');
-				if (!cityInp || !cityInp.value) {
-					alert('Wybierz miasto (wpisz min. 2 znaki i wybierz z listy).');
+			var toResultBtn = document.getElementById('dp-eng-to-result');
+			toResultBtn.addEventListener('click', function () {
+				if (!state.media || !state.media.posterBlob) {
+					alert('Najpierw nagraj film (albo wgraj plik wideo).');
 					return;
 				}
-				triageBtn.disabled = true;
-				var box = document.getElementById('dp-eng-result');
-				box.innerHTML = '';
-				box.appendChild(el('p', 'dp-eng-note', 'Liczę wstępną kwalifikację…'));
+				var v = validationState();
+				var accept = document.getElementById('dp-eng-v-accept').checked;
+				if (!v.ok && !accept) {
+					var missing = [];
+					if (!v.durOk) { missing.push('nagranie za krótkie (min. ' + (state.scenario ? state.scenario.min : 18) + ' s)'); }
+					if (!v.qcOk) { missing.push('jakość: ' + (v.issues.length ? v.issues.map(qcLabel).join(', ') : 'nieczytelne')); }
+					if (!v.selfOk) { missing.push('zaznacz potwierdzenia pokazanych ujęć'); }
+					alert('Nagranie nie spełnia kryteriów: ' + missing.join('; ') + '. Nagraj ponownie wg wskazówek lub zaznacz akceptację ostrzeżeń.');
+					return;
+				}
+				state.validation = v;
+				toResultBtn.disabled = true;
+				var resBox = document.getElementById('dp-eng-result');
+				resBox.innerHTML = '';
+				resBox.appendChild(el('p', 'dp-eng-note', 'Liczę wstępną kwalifikację…'));
 				show(3);
 				fetch(AJAX, { method: 'POST', body: interviewData(), credentials: 'same-origin' })
 					.then(function (r) {
@@ -2815,28 +3133,31 @@ function dp_engine01_render() {
 						renderResult(data);
 					})
 					.catch(function (e) {
-						box.innerHTML = '';
-						box.appendChild(el('p', 'dp-eng-err', e.message));
+						resBox.innerHTML = '';
+						resBox.appendChild(el('p', 'dp-eng-err', e.message));
 					})
-					.then(function () { triageBtn.disabled = false; });
+					.then(function () { toResultBtn.disabled = false; });
 			});
 
 			function renderResult(data) {
 				var box = document.getElementById('dp-eng-result');
+				var sortbar = document.getElementById('dp-eng-sortbar');
+				var cards = document.getElementById('dp-eng-cabs');
+				var notice = document.getElementById('dp-eng-cabs-notice');
 				var next = document.getElementById('dp-eng-to-consent');
 				var sel = document.getElementById('dp-eng-clinic');
 				box.innerHTML = '';
+				cards.innerHTML = '';
+				notice.textContent = '';
 				sel.innerHTML = '';
 				var t = data.triage || {};
-
 				if (t.red_flag) {
+					sortbar.hidden = true;
 					var rf = el('div', 'dp-eng-alert');
 					rf.appendChild(el('strong', '', '⚠ Objaw wymagający pilnej pomocy'));
 					rf.appendChild(el('p', '', t.emergency_text || ''));
 					var ul = el('ul', '');
-					Object.keys(t.red_flags || {}).forEach(function (k) {
-						ul.appendChild(el('li', '', k + ': ' + t.red_flags[k]));
-					});
+					Object.keys(t.red_flags || {}).forEach(function (k) { ul.appendChild(el('li', '', k + ': ' + (t.red_flags || {})[k])); });
 					rf.appendChild(ul);
 					box.appendChild(rf);
 					box.appendChild(el('p', 'dp-eng-note', 'W tej sytuacji nie tworzymy zgłoszenia do gabinetu — zgłoś się po pomoc doraźną.'));
@@ -2844,56 +3165,109 @@ function dp_engine01_render() {
 					next.disabled = true;
 					return;
 				}
-
 				var urg = { planowa: 'Wizyta planowa', pilna: 'Wizyta pilna (w ciągu 24–48 h)' }[t.urgency] || t.urgency;
 				var head = el('div', 'dp-eng-summary');
 				head.appendChild(el('h4', '', 'Wstępna kwalifikacja: ' + (t.service_label || '')));
 				head.appendChild(el('p', '', 'Specjalista: ' + (t.specialist || '') + ' · Pilność: ' + urg));
-				if (t.price) {
-					head.appendChild(el('p', '', 'Orientacyjny koszt: ' + t.price.min + '–' + t.price.max + ' zł (widełki regionalne, do potwierdzenia w gabinecie)'));
-				}
-				if (t.procedure) {
-					head.appendChild(el('p', '', 'Orientacyjny czas fotela: ' + t.procedure.time + ' · Materiały/sprzęt: ' + t.procedure.materials));
-				}
+				if (t.price) { head.appendChild(el('p', '', 'Orientacyjny koszt: ' + t.price.min + '–' + t.price.max + ' zł (widełki regionalne, do potwierdzenia w gabinecie)')); }
+				if (t.procedure) { head.appendChild(el('p', '', 'Orientacyjny czas fotela: ' + t.procedure.time + ' · Materiały/sprzęt: ' + t.procedure.materials)); }
 				if (t.summary) { head.appendChild(el('p', 'dp-eng-note', t.summary)); }
 				(t.notes || []).forEach(function (n) { head.appendChild(el('p', 'dp-eng-note', '• ' + n)); });
 				head.appendChild(el('p', 'dp-eng-note', t.disclaimer || ''));
 				box.appendChild(head);
-
-				box.appendChild(el('h4', '', 'Dopasowane gabinety' + (data.city_label ? ' — ' + data.city_label : '')));
-				if (data.notice) { box.appendChild(el('p', 'dp-eng-note', data.notice)); }
-				var list = el('div', 'dp-eng-cabs');
-				var cabs = data.cabinets || [];
-				cabs.forEach(function (c) {
+				box.appendChild(el('h4', '', 'Dopasowane gabinety' + (data.city_label ? ' — ' + data.city_label : '') + ' (wybierz jeden)'));
+				state.cabinets = (data.cabinets || []).slice();
+				state.triage = t;
+				sortbar.hidden = state.cabinets.length < 2;
+				notice.textContent = data.notice || '';
+				renderCabs();
+				next.disabled = state.cabinets.length === 0;
+			}
+			function renderCabs() {
+				var wrap = document.getElementById('dp-eng-cabs');
+				var sel = document.getElementById('dp-eng-clinic');
+				var prev = sel.value;
+				var t = state.triage || {};
+				wrap.innerHTML = '';
+				sel.innerHTML = '';
+				var list = state.cabinets.slice();
+				var s = state.sort;
+				if (s === 'distance') {
+					list.sort(function (a, b) { return (a.distance === null || a.distance === undefined ? 1e9 : a.distance) - (b.distance === null || b.distance === undefined ? 1e9 : b.distance); });
+				} else if (s === 'slot') {
+					list.sort(function (a, b) { return (a.slot_days || 999) - (b.slot_days || 999); });
+				} else if (s === 'nfz') {
+					list.sort(function (a, b) { return (b.nfz ? 1 : 0) - (a.nfz ? 1 : 0); });
+				} else if (s === 'name') {
+					list.sort(function (a, b) { return String(a.title).localeCompare(String(b.title), 'pl'); });
+				}
+				list.forEach(function (c) {
 					var card = el('div', 'dp-eng-cab');
+					card.setAttribute('data-id', String(c.id));
 					var a = el('a', 'dp-eng-cab-name', c.title);
 					a.href = c.url;
 					a.target = '_blank';
 					a.rel = 'noopener';
 					card.appendChild(a);
+					var badges = el('div', 'dp-eng-badges');
+					if (c.nfz) { badges.appendChild(el('span', 'dp-eng-badge nfz', 'NFZ')); }
+					if (c.distance !== null && c.distance !== undefined) { badges.appendChild(el('span', 'dp-eng-badge', '≈' + c.distance + ' km')); }
+					if (c.slot_days) { badges.appendChild(el('span', 'dp-eng-badge', 'termin w ciągu ' + c.slot_days + ' dni')); }
+					if (c.declared) { badges.appendChild(el('span', 'dp-eng-badge decl', 'deklaruje usługę')); }
+					if (c.partner && c.cashback > 0) { badges.appendChild(el('span', 'dp-eng-badge promo', '-' + c.cashback + '%')); }
+					if (badges.childNodes.length) { card.appendChild(badges); }
 					if (c.address) { card.appendChild(el('p', '', c.address)); }
-					var meta = [];
-					if (c.nfz) { meta.push('NFZ'); }
-					if (c.distance !== null && c.distance !== undefined) { meta.push('~' + c.distance + ' km'); }
-					if (meta.length) { card.appendChild(el('p', 'dp-eng-note', meta.join(' · '))); }
-					list.appendChild(card);
+					if (t.price) { card.appendChild(el('p', 'dp-eng-note', 'orientacyjnie od ' + t.price.min + ' zł (do potwierdzenia w gabinecie)')); }
+					var gbtn = el('button', 'dp-eng-btn2', 'Opinie Google');
+					gbtn.type = 'button';
+					gbtn.addEventListener('click', function (ev) { ev.stopPropagation(); openGoogle(c); });
+					card.appendChild(gbtn);
+					card.addEventListener('click', function () {
+						sel.value = String(c.id);
+						highlightSel();
+					});
+					wrap.appendChild(card);
 					var opt = document.createElement('option');
 					opt.value = c.id;
 					opt.textContent = c.title + (c.address ? ' — ' + c.address : '');
 					sel.appendChild(opt);
 				});
-				box.appendChild(list);
-				next.disabled = cabs.length === 0;
+				if (prev) {
+					var found = false;
+					Array.prototype.forEach.call(sel.options, function (o) { if (o.value === String(prev)) { found = true; } });
+					if (found) { sel.value = String(prev); }
+				}
+				highlightSel();
 			}
+			function highlightSel() {
+				var sel = document.getElementById('dp-eng-clinic');
+				var cur = sel ? String(sel.value) : '';
+				Array.prototype.forEach.call(document.querySelectorAll('#dp-eng-cabs .dp-eng-cab'), function (card) {
+					card.className = card.getAttribute('data-id') === cur ? 'dp-eng-cab is-sel' : 'dp-eng-cab';
+				});
+			}
+			document.getElementById('dp-eng-sort').addEventListener('change', function () {
+				state.sort = this.value;
+				renderCabs();
+			});
+			document.getElementById('dp-eng-clinic').addEventListener('change', highlightSel);
+			function openGoogle(c) {
+				var q = (String(c.title || '') + ' ' + String(c.address || '')).trim();
+				document.getElementById('dp-eng-gmap').src = 'https://www.google.com/maps?q=' + encodeURIComponent(q) + '&output=embed&hl=pl';
+				document.getElementById('dp-eng-gmodal').hidden = false;
+			}
+			document.getElementById('dp-eng-gmodal-close').addEventListener('click', function () {
+				document.getElementById('dp-eng-gmodal').hidden = true;
+				document.getElementById('dp-eng-gmap').src = 'about:blank';
+			});
 
 			document.getElementById('dp-eng-to-consent').addEventListener('click', function () {
-				if (!state.result || !(state.result.cabinets || []).length) {
+				if (!state.result || !(state.cabinets || []).length) {
 					alert('Brak gabinetów do wyboru.');
 					return;
 				}
 				show(4);
 			});
-
 			document.getElementById('dp-eng-submit').addEventListener('click', function () {
 				var btn = this;
 				var form = document.getElementById('dp-eng-consent');
@@ -2909,7 +3283,7 @@ function dp_engine01_render() {
 					return;
 				}
 				if (!state.media || !state.media.posterBlob) {
-					alert('Brak nagrania — wróć do kroku 1 i nagraj film.');
+					alert('Brak nagrania — wróć do kroku 2 i nagraj film.');
 					return;
 				}
 				btn.disabled = true;
@@ -2918,6 +3292,7 @@ function dp_engine01_render() {
 				fin.appendChild(el('p', 'dp-eng-note', 'Wysyłam nagranie i dossier…'));
 
 				var m = state.media;
+				var v = state.validation || {};
 				var fd = interviewData();
 				fd.set('action', 'dp_engine01_submit');
 				fd.append('session_id', state.session);
@@ -2929,20 +3304,26 @@ function dp_engine01_render() {
 				fd.append('dp_hp', hp ? hp.value : '');
 				fd.append('consent_contact', cc.checked ? '1' : '');
 				fd.append('consent_photos', cp.checked ? '1' : '');
-				fd.append('qc_video', JSON.stringify(m.qc));
+				var qcOut = {
+					ok: m.qc.ok,
+					issues: m.qc.issues,
+					duration: m.duration,
+					scenario: state.scenarioId,
+					self_ok: !!v.selfOk,
+					phases_ok: !!v.phasesOk,
+					samples: m.qc.samples || []
+				};
+				fd.append('qc_video', JSON.stringify(qcOut));
 				fd.append('media_meta', JSON.stringify({
 					source: m.source,
 					duration: m.duration,
 					width: m.width,
 					height: m.height,
-					frames: m.frames.map(function (f) { return f.t; })
+					scenario: state.scenarioId
 				}));
 				var ext = m.mime.indexOf('mp4') > -1 ? 'mp4' : 'webm';
 				fd.append('dp_video', m.blob, 'video-zeby.' + ext);
 				fd.append('dp_poster', m.posterBlob, 'poster-zeby.jpg');
-				(m.frames || []).forEach(function (f, i) {
-					if (f.blob) { fd.append('dp_frame_' + i, f.blob, 'frame-' + i + '.jpg'); }
-				});
 
 				fetch(AJAX, { method: 'POST', body: fd, credentials: 'same-origin' })
 					.then(function (r) {
@@ -2954,12 +3335,20 @@ function dp_engine01_render() {
 					})
 					.then(function (data) {
 						fin.innerHTML = '';
-						var ok = el('div', 'dp-eng-ok');
-						ok.appendChild(el('strong', '', 'Dossier przekazane (nr ' + (data.ref || '') + ')'));
-						ok.appendChild(el('p', '', data.message || ''));
-						if (data.clinic && data.clinic.title) { ok.appendChild(el('p', '', 'Gabinet: ' + data.clinic.title)); }
-						if (data.retention_until) { ok.appendChild(el('p', 'dp-eng-note', 'Automatyczne usunięcie dossier po: ' + data.retention_until + '.')); }
-						fin.appendChild(ok);
+						var okBox = el('div', 'dp-eng-ok');
+						okBox.appendChild(el('strong', '', 'Dossier przekazane (nr ' + (data.ref || '') + ')'));
+						okBox.appendChild(el('p', '', data.message || ''));
+						if (data.clinic && data.clinic.title) { okBox.appendChild(el('p', '', 'Gabinet: ' + data.clinic.title)); }
+						if (data.retention_until) { okBox.appendChild(el('p', 'dp-eng-note', 'Automatyczne usunięcie dossier po: ' + data.retention_until + '.')); }
+						if (data.status_url) {
+							var sa = el('a', 'dp-eng-btn', 'Sprawdź status zgłoszenia');
+							sa.href = data.status_url;
+							sa.style.display = 'inline-block';
+							sa.style.marginTop = '8px';
+							sa.style.textDecoration = 'none';
+							okBox.appendChild(sa);
+						}
+						fin.appendChild(okBox);
 						btn.disabled = true;
 					})
 					.catch(function (e) {
@@ -2968,13 +3357,28 @@ function dp_engine01_render() {
 						btn.disabled = false;
 					});
 			});
-
 			Array.prototype.forEach.call(root.querySelectorAll('[data-go]'), function (b) {
 				b.addEventListener('click', function () {
 					var n = parseInt(b.getAttribute('data-go'), 10);
 					if (!isNaN(n)) { show(n); }
 				});
 			});
+			document.getElementById('dp-eng-copy').addEventListener('click', function () {
+				var url = state.qrUrl || '';
+				var btn = this;
+				if (navigator.clipboard && navigator.clipboard.writeText) {
+					navigator.clipboard.writeText(url).then(function () {
+						btn.textContent = 'Skopiowano';
+						setTimeout(function () { btn.textContent = 'Kopiuj link'; }, 1500);
+					});
+				} else {
+					window.prompt('Skopiuj link:', url);
+				}
+			});
+
+
+
+
 
 
 
@@ -2987,15 +3391,11 @@ function dp_engine01_render() {
 		</script>
 
 
-
-
 	</div>
 </div>
 	<?php
 	return ob_get_clean();
 }
-
-
 
 
 

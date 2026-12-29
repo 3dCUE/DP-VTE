@@ -70,7 +70,7 @@ function ok( $cond, $label ) {
 }
 
 /* 0. Sanity: wersja */
-ok( '0.3' === DP_ENGINE01_VERSION, 'wersja 0.3' );
+ok( '0.4' === DP_ENGINE01_VERSION, 'wersja 0.4' );
 
 /* 1. Red flagi */
 $rf = dp_engine01_evaluate(
@@ -220,6 +220,21 @@ $GLOBALS['dp_meta']['dp_notify_sent'] = '0';
 ok( true === dp_engine01_notify_clinic( 99 ), 'notify fallback' );
 ok( 'admin@dentpilot.test' === $GLOBALS['dp_mail']['to'], 'notify fallback → admin' );
 ok( false !== strpos( $GLOBALS['dp_mail']['subject'], 'brak e-maila gabinetu' ), 'notify fallback subject' );
+
+/* 7. v0.4: scenariusze nagrania, timeout eskalacji, dedupe gabinetów */
+ok( 'bol_zeba' === dp_engine01_scenario_id( array( 'symptom' => 'bol_zeba', 'night_pain' => false ) ), 'scenario bol_zeba' );
+ok( 'kanalowe_ropien' === dp_engine01_scenario_id( array( 'symptom' => 'bol_zeba', 'night_pain' => true ) ), 'scenario bol_zeba+noc → kanalowe' );
+ok( 'ogolny' === dp_engine01_scenario_id( array( 'symptom' => 'kamien' ) ), 'scenario kamien → ogolny' );
+ok( 'ogolny' === dp_engine01_scenario_id( array( 'symptom' => 'nieznany' ) ), 'scenario nieznany → ogolny' );
+ok( 'estetyka' === dp_engine01_scenario_id( array( 'symptom' => 'estetyka' ) ), 'scenario estetyka' );
+ok( 'dziasla' === dp_engine01_scenario_id( array( 'symptom' => 'dziasla' ) ), 'scenario dziasla' );
+ok( 5 === dp_engine01_escalation_minutes( 'pilna', 12 ), 'timeout pilna = 5 min' );
+ok( 15 === dp_engine01_escalation_minutes( 'planowa', 12 ), 'timeout planowa dzien = 15 min' );
+ok( 15 === dp_engine01_escalation_minutes( 'planowa', 8 ), 'timeout planowa 8:00 = 15 min' );
+ok( 60 === dp_engine01_escalation_minutes( 'planowa', 3 ), 'timeout planowa noc = 60 min' );
+ok( 60 === dp_engine01_escalation_minutes( 'planowa', 22 ), 'timeout planowa 22:00 = 60 min' );
+ok( 'klinika x|ul. testowa 1' === dp_engine01_dedupe_key( array( 'title' => 'Klinika X', 'address' => 'ul. Testowa 1' ) ), 'dedupe key normalizacja' );
+ok( dp_engine01_dedupe_key( array( 'title' => 'Klinika X', 'address' => 'ul. Testowa 1' ) ) === dp_engine01_dedupe_key( array( 'title' => 'klinika x', 'address' => 'ul. testowa 1' ) ), 'dedupe key identyczny' );
 
 echo 'Testy DP-ENGINE-01 (reguly PHP): pass=' . $pass . ' fail=' . $fail . "\n";
 exit( $fail > 0 ? 1 : 0 );

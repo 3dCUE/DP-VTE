@@ -32,11 +32,12 @@ function forbidden(src, needle, label) {
     "m( 'report' )",
     "m( 'video' )",
     "m( 'poster' )",
-    'dp-frames',
+    'dp_escalation_ready',
     'dp_panel_nonce',
     'wp_verify_nonce',
   ].forEach((s) => must(p, s));
   forbidden(p, 'dp_photo_', 'brak starych pól zdjęć');
+  forbidden(p, 'dp-frames', 'v0.4: bez klatek w panelu');
 }
 
 /* --- DP-PWA-01 --- */
