@@ -9,7 +9,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 if ( ! defined( 'DP_PWA01_VERSION' ) ) {
-	define( 'DP_PWA01_VERSION', '1' );
+	define( 'DP_PWA01_VERSION', '1.1' );
 }
 
 function dp_pwa01_app_path() {
@@ -83,12 +83,14 @@ add_action( 'template_redirect', 'dp_pwa01_serve', 1 );
 function dp_pwa01_serve() {
 	$rel = dp_pwa01_rel_path();
 	if ( $rel === '/manifest.webmanifest' ) {
+		status_header( 200 );
 		header( 'Content-Type: application/manifest+json; charset=utf-8' );
 		header( 'Cache-Control: public, max-age=3600' );
 		echo wp_json_encode( dp_pwa01_manifest(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
 		exit;
 	}
 	if ( $rel === '/sw.js' ) {
+		status_header( 200 );
 		header( 'Content-Type: application/javascript; charset=utf-8' );
 		header( 'Service-Worker-Allowed: /' );
 		header( 'Cache-Control: no-cache' );
@@ -96,6 +98,7 @@ function dp_pwa01_serve() {
 		exit;
 	}
 	if ( $rel === '/dp-icon.svg' ) {
+		status_header( 200 );
 		header( 'Content-Type: image/svg+xml; charset=utf-8' );
 		header( 'Cache-Control: public, max-age=86400' );
 		echo dp_pwa01_icon_svg();

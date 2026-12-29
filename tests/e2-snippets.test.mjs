@@ -57,6 +57,7 @@ function forbidden(src, needle, label) {
     'dp-pwa-',
     'caches.open',
     'fetch',
+    'status_header( 200 )',
   ].forEach((s) => must(w, s));
   forbidden(w, 'addAll([START,ICON]) ??', 'brak placeholderów');
 }
