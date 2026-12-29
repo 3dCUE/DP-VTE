@@ -26,3 +26,12 @@ function dp_sec04_send_security_headers() {
 	header( 'Referrer-Policy: strict-origin-when-cross-origin' );
 	header( 'Permissions-Policy: geolocation=(self), microphone=(), camera=(self)' );
 }
+
+// 4. Ukrycie nagłówka X-Powered-By (wersja PHP) — front i admin
+add_action( 'send_headers', 'dp_sec04_remove_powered_by', 0 );
+add_action( 'admin_init', 'dp_sec04_remove_powered_by' );
+function dp_sec04_remove_powered_by() {
+	if ( ! headers_sent() ) {
+		header_remove( 'X-Powered-By' );
+	}
+}
