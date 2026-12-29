@@ -3,6 +3,9 @@
 > Krótkie podsumowanie na koniec dnia, żeby rano od razu ruszyć z miejsca.
 > **Zasady współpracy:** jeden mały krok na wiadomość; zero-cost stack; IEC 62304; **każda zmiana pliku na GitHub (commit / PR) musi być opisana w języku polskim**; przy edycji snippetów WPCode zawsze podajemy **cały gotowy kod do podmiany** (długie snippety dzielone na **2 lub więcej krótszych bloków kodu**, żeby nic się nie ucięło przy kopiowaniu).
 
+- **Po podmianie `DP-PWA-01` v1.1 (test live 2026-12-29):** `/manifest.webmanifest` → **200** `application/manifest+json`, `/sw.js` → **200** `application/javascript`, `/dp-icon.svg` → **200** `image/svg+xml` — **PWA działa**.
+- **`DP-SEC-04` v2:** dodane `header_remove( 'X-Powered-By' )` (`send_headers` priorytet 0 + `admin_init`) — usunięcie `X-Powered-By: PHP/8.5` z nagłówków (do wgrania; po wgraniu sprawdzić live). Uwaga: nagłówek `Server: Apache` wymaga zmiany `ServerTokens Prod` w konfiguracji Apache (poza PHP).
+
 ## 2026-12-29 — Fix `DP-PWA-01` v1.1: status 200 dla `/manifest.webmanifest`, `/sw.js`, `/dp-icon.svg`
 - **Test live (odczyt):** `/analiza-ai/` (200, CTA `dp-eng-open`, link manifestu, brak literalnego shortcode), `/analiza-ai/status/` (200, `dp-st`, „Nieprawidłowy link statusu”, `noindex`), `/panel-gabinetu/` (200, `dp-panel`) — **działa**.
 - **Wykryty błąd:** `/manifest.webmanifest`, `/sw.js`, `/dp-icon.svg` zwracały **HTTP 404** (mimo poprawnego `Content-Type` i treści: `dp-pwa-…`, JSON manifestu) — WordPress ustawia 404 w `handle_404()` **przed** `template_redirect`. Skutek: PWA/„Dodaj do ekranu głównego”/offline shell nie działały.
