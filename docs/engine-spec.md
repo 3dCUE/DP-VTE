@@ -20,6 +20,13 @@
 8. **Dossier:** dopiero teraz nagranie + poster + klatki + strukturalny JSON są wysyłane na serwer i zapisywane prywatnie; gabinet dostaje bezpieczny link (raport HTML z wideo do zatrzymywania klatek i klatkami) i może zadzwonić oraz umówić wizytę (panel + mail w E2).
 9. **Po sesji:** brak zapisanych zdjęć w telefonie; na serwerze tylko lead/dossier wg retencji; wynik osobisty `noindex`.
 
+**Aktualizacja v0.4 (E2.1 — wdrożone):** kolejność zmieniona na **wywiad → nagranie sterowane objawem → walidacja nagrania → wynik/gabinety (ranking z sortowaniem) → zgody → wyślij → strona statusu pacjenta**. Szczegóły:
+- nagranie: **tylko tylna kamera** (`facingMode: exact environment`), 1080p, 6 Mbps, 20–40 s (ręczny stop), latarka włączana automatycznie, scenariusze per objaw (`docs/engine-scenarios.md`), prowadzenie głosem + napisy + reakcje na metryki kadru;
+- walidacja: czas ≥ min scenariusza, QC techniczne (6 próbek), 2 pytania samooceny; brak spełnienia → konkretne wskazówki + „Nagraj ponownie” (lub świadoma akceptacja);
+- **bez wyciągania klatek** — zostaje poster + wideo (lekarz sam zatrzymuje w dowolnym miejscu);
+- gabinety: **deduplikacja** (znormalizowany tytuł+adres), karty z etykietami (cena orientacyjna, odległość, NFZ, deklarowany termin, zgodność usługi, badge partnera „-3%” future-ready), widoczne sortowanie (rekomendowane / najbliżej / najszybszy termin / NFZ / nazwa), „Opinie Google” w modalu (iframe Google Maps ładowany po kliknięciu — bez scrapowania i bez Places API), **bez telefonu gabinetu dla pacjenta**;
+- **kaskada sekwencyjna**: kolejka gabinetów wg wybranego sortowania, timeout (pilna 5 min / dzień 8–20: 15 min / noc: 60 min), cron co 5 min oznacza gotowość do eskalacji (+ e-mail do pacjenta, jeśli podał), pacjent na stronie statusu (`/analiza-ai/status/?lead&k`, `DP-STATUS-01`) klika „Wyślij dossier do następnego gabinetu” — nowy gabinet dostaje powiadomienie, poprzedni wpis w logu eskalacji.
+
 ## 3. Architektura danych: Edge + hybryda (RODO)
 - **Przed akceptacją:** brak uploadu zdjęć; brak zapisu w IndexedDB/localStorage po zamknięciu karty; sesja anonimowa.
 - **Po akceptacji:** upload przez uwierzytelniony endpoint (nonce, sesja, rate limit); walidacja MIME/rozmiaru (**v0.2: 1 nagranie wideo** ≤ 25 MB — WebM/MP4 po magic bytes + `finfo`; poster i do 5 klatek jako JPEG ≤ 5 MB, ponownie kodowane przez `wp_get_image_editor` → bez EXIF); losowe nazwy katalogu; katalog prywatny poza publicznym `/uploads/` (`.htaccess` deny + streaming przez PHP po tokenie/uprawnieniu, wideo z HTTP Range 206); **v0.3 (E2):** jeśli na hostingu jest ffmpeg — WebM→MP4 (H.264, `-map_metadata -1`) oraz czyszczenie metadanych MP4 (`-c copy -map_metadata -1`); gdy ffmpeg brak — bez transkodowania (ryzyko rezydualne: plik z systemowego aparatu może mieć metadane; nagrania z przeglądarki są czyste).
@@ -77,6 +84,7 @@ Czasy i materiały to **szacunki robocze** demo; stomatolog potwierdzi je przed 
 - **Dossier gabinetu:** zdjęcia (dentysta sam ocenia), wywiad (objaw, czas, ból, red flagi), wynik reguł oznaczony „wstępna informacja — do weryfikacji”, orientacyjny czas/materiały, dane kontaktowe pacjenta i zgody.
 - **Dostęp:** prywatny CPT `dp_lead` + bezpieczny link/panel (E2), audyt wyświetleń, retencja 30 dni (trial), brak publicznych URLi.
 - **Baza gabinetów:** routing wymaga deklarowanych zabiegów/sprzętu/czasu przez właściciela (rozszerzenie formularza przejęcia w E2); dane RPWDL są tylko startowe.
+- **Kaskada sekwencyjna (v0.4):** jeden aktywny gabinet naraz; `dp_queue` (kolejka wg wybranego sortowania, wybrany gabinet jako pierwszy), `dp_queue_index`, `dp_timeout_at`, `dp_escalation_ready` (cron `dp_engine01_escalation_cron` co 5 min), `dp_escalations`, `dp_dispatch_log`; eskalacja z `DP-STATUS-01` (`/analiza-ai/status/?lead&k`, token pacjenta `dp_patient_token` — inny niż gabinetowy). Brak równoległej wysyłki do kilku gabinetów (przyjazność dla gabinetów — pierwszy gabinet, który odpisze, ma wyłączność).
 
 ## 8. RODO / AI Act / MDR — zasady od początku
 - Zdjęcia zębów/dziąseł/gardła i wynik triażu to **dane zdrowotne (art. 9 RODO)** — zgody, DPIA, informacja o retencji/prawach, możliwość wycofania.
@@ -87,6 +95,7 @@ Czasy i materiały to **szacunki robocze** demo; stomatolog potwierdzi je przed 
 ## 9. Roadmapa
 - **E1 (zrealizowane v0.3):** `DP-ENGINE-01` — overlay + nagranie wideo z głosem, QC klatek (Edge), wywiad na chipach, miasto geo/wyszukiwarka, red flagi/reguły, 3 gabinety, zgody, prywatne dossier (wideo+klatki+JSON), raport HTML, stream Range, powiadomienie e-mail, ffmpeg (WebM→MP4, metadane); bez LLM.
 - **E2 (zrealizowane, do wgrania):** `DP-PANEL-01` (panel/link gabinetu), `DP-PWA-01` (manifest/SW, offline shell), rozszerzenie `DP-FORM-01`/`DP-SEC-01`/`DP-ADMIN-CLAIMS` (deklarowane zabiegi/sprzęt/termin → routing).
+- **E2.1 / v0.4 (zrealizowane, do wgrania):** wywiad przed nagraniem, scenariusze nagrania per objaw (`docs/engine-scenarios.md`), walidacja nagrania, tylna kamera 1080p/6 Mbps, bez klatek, ranking+dedupe+Google modal, kaskada sekwencyjna + `DP-STATUS-01` (strona statusu pacjenta, timeouty, eskalacja).
 - **E3:** Edge AI (prototyp na urządzeniu; wynik jako „obserwacje do weryfikacji”, bez diagnozy).
 - **E4:** LLM tylko do języka (provider-agnostycznie, limit budżetu, DPA/UE, bez zdjęć/PII).
 - **E5:** konsultant kliniczny + walidacja + dokumentacja MDR/PARP.
