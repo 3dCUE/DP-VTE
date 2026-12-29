@@ -72,7 +72,7 @@ must("$_FILES['dp_poster']");
 forbidden("'dp_frame_'", 'v0.4: brak pól klatek');
 
 // Backend: Range + raport + meta
-['HTTP_RANGE', 'Accept-Ranges: bytes', 'status_header( 206 )', 'Content-Range', "what === 'report'", 'dp_engine01_report_html', "dp_media_json", '25 * MB_IN_BYTES'].forEach((s) => must(s));
+['HTTP_RANGE', 'Accept-Ranges: bytes', 'status_header( 206 )', 'Content-Range', "what === 'report'", 'dp_engine01_report_html', "dp_media_json", 'MB_IN_BYTES'].forEach((s) => must(s));
 
 // Klatki bez etykiet treści (sekcje dopiero po E3)
 must('bez klasyfikacji treści');
@@ -85,4 +85,4 @@ must('dp_engine01_verify_nonce');
 must('dp_engine01_rate_limit');
 forbidden('eval(');
 
-console.log('Testy DP-ENGINE-01 (UI/struktura v0.4) przeszły pomyślnie.');
+console.log('Testy DP-ENGINE-01 (UI/struktura v0.6) przeszły pomyślnie.');

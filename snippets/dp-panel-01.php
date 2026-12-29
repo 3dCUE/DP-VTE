@@ -96,7 +96,7 @@ function dp_panel01_render() {
 	$css .= '.dp-badge{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;background:#eef4fa;color:#0f2a44}.dp-badge.nowe{background:#fef3c7;color:#92400e}.dp-badge.umowione{background:#dcfce7;color:#166534}.dp-badge.odrzucone{background:#fee2e2;color:#991b1b}';
 	$css .= '.dp-btn{display:inline-flex;align-items:center;background:#0284c7;color:#fff!important;border:0;border-radius:10px;padding:12px 16px;font-weight:700;font-size:15px;text-decoration:none;cursor:pointer;min-height:44px}.dp-btn.tel{background:#166534}';
 	$css .= '.dp-btn2{background:#eef4fa;color:#0f2a44!important;border:1px solid #cbd8e3;border-radius:10px;padding:10px 14px;font-weight:600;font-size:14px;text-decoration:none;cursor:pointer}.dp-actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}';
-	$css .= 'video{max-width:100%;border-radius:10px;background:#000}.dp-frames{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}.dp-frames figure{margin:0;font-size:12px}.dp-frames img{width:100%;border-radius:8px;display:block}';
+	$css .= 'video{max-width:100%;border-radius:10px;background:#000}';
 	$css .= '.dp-msg{padding:10px 14px;border-radius:10px;margin-bottom:12px;font-weight:600;font-size:14px;background:#e0f2fe;color:#075985}@media(max-width:600px){.dp-panel th{width:120px}}</style>';
 
 	$out = '<div class="dp-panel">' . $css;
