@@ -1,97 +1,94 @@
-# Scenariusze nagrania — DP-ENGINE-01 v0.4 (E2.1)
+# Scenariusze nagrania — DP-ENGINE-01 v0.6 (E2.1)
 
 > Teksty cue'ów są **identyczne** z tabelą `SCENARIOS` w `snippets/dp-engine-01.php` (sekcja 7, JS). Źródło zmian: tu + w kodzie.
-> Każdy scenariusz: czas minimalny (`min`), limit (`max`), lista faz `[ms, tekst]` czytanych głosem i pokazywanych na ekranie, 2 pytania samooceny (checkboxy po nagraniu).
-> Zasada: najpierw **technika** (odległość, światło, ostrość — system dodatkowo reaguje na metryki kadru: ciemno / za jasno / rozmyte / „przybliż — zęby w środku kadru”), potem **merytoryka** (co pokazać).
+> **v0.6:** fazy są **sekwencyjne** — następne polecenie pada dopiero po skończeniu poprzedniego (`onend`, z timeoutem awaryjnym) plus pauza `gap` (2,2–2,6 s). Lektor mówi spokojniej (`rate 0.88`, `pitch 0.95`), zdania są krótkie. Na starcie: zapowiedź („Za chwilę zaczniemy nagrywanie…”), po jej skończeniu start nagrania + „**Nagrywanie rozpoczęte.**”; na końcu (po ostatniej fazie + 2,5 s lub po przycisku) „**Koniec nagrywania. Dziękuję.**”. Czasy w tabeli są orientacyjne (min = minimum walidacji, max = limit bezpieczeństwa / pasek postępu).
+> Zasada: najpierw **spokojna technika** (odległość w zapowiedzi, światło, ostrość — system dodatkowo reaguje na metryki kadru), potem **merytoryka** (co pokazać).
 
 | Scenariusz | Kiedy | min/max (s) | Pytania samooceny |
 |---|---|---|---|
-| `bol_zeba` | objaw „Ból zęba” (bez bólu nocy) | 22 / 34 | pokazano ząb, który boli · widać dziąsło przy tym zębie |
-| `kanalowe_ropien` | „Kanałowe / ropień” lub ból zęba + ból w nocy | 22 / 34 | pokazano zmienione miejsce · pokazano gardło lub okolicę szyi |
-| `dziasla` | „Dziąsła / krwawienie” | 18 / 28 | dziąsła z przodu · dziąsła z obu stron |
-| `ogolny` | „Kamień / higienizacja”, „RTG / CBCT”, „Inne” | 18 / 28 | zęby z przodu · boki i gardło |
-| `brak_zeba` | „Brak zęba / implant” | 18 / 28 | luka z przodu i z boku · widać sąsiednie zęby |
-| `proteza` | „Proteza / korona” | 18 / 28 | proteza/korona · widać zgryz |
-| `zgryz` | „Zgryz / aparat” | 18 / 28 | zgryz z przodu · oba boki |
-| `estetyka` | „Estetyka” (wybielanie, licówki, bonding) | 18 / 28 | uśmiech z przodu · oba profile |
+| `bol_zeba` | objaw „Ból zęba” (bez bólu nocy) | 24 / 60 | pokazano ząb, który boli · widać dziąsło przy tym zębie |
+| `kanalowe_ropien` | „Kanałowe / ropień” lub ból zęba + ból w nocy | 24 / 60 | pokazano zmienione miejsce · pokazano gardło lub okolicę szyi |
+| `dziasla` | „Dziąsła / krwawienie” | 22 / 55 | dziąsła z przodu · dziąsła z obu stron |
+| `ogolny` | „Kamień / higienizacja”, „RTG / CBCT”, „Inne” | 22 / 55 | zęby z przodu · boki i gardło |
+| `brak_zeba` | „Brak zęba / implant” | 22 / 55 | luka z przodu i z boku · widać sąsiednie zęby |
+| `proteza` | „Proteza / korona” | 22 / 55 | proteza/korona · widać zgryz |
+| `zgryz` | „Zgryz / aparat” | 22 / 55 | zgryz z przodu · oba boki |
+| `estetyka` | „Estetyka” (wybielanie, licówki, bonding) | 22 / 55 | uśmiech z przodu · oba profile |
 
-## Fazy (teksty głosowe)
+## Fazy (teksty głosowe, sekwencyjnie z pauzą)
 
-**bol_zeba**
-0. Trzymaj telefon 20 do 30 centymetrów od ust. Włącz lampę.
-3. Otwórz usta. Pokaż ząb, który boli — najpierw z przodu.
-7. Wskaż palcem ząb, który boli.
-10. Przesuń telefon na bok — pokaż ten ząb z boku.
-14. Podnieś palcem wargę i pokaż dziąsło przy tym zębie.
-18. Przesuń na drugą stronę i pokaż zęby dla porównania.
-22. Prawie gotowe — przytrzymaj jeszcze chwilę.
+**bol_zeba** (intro: około 40 s, telefon spokojnie, tylna kamera, lampa)
+1. Powoli otwórz usta.
+2. Pokaż ząb, który boli — najpierw z przodu.
+3. Wskaż palcem ten ząb.
+4. Teraz powoli przesuń telefon na bok. Pokaż ten ząb z boku.
+5. Delikatnie podnieś palcem wargę. Pokaż dziąsło przy tym zębie.
+6. Przesuń telefon na drugą stronę. Pokaż zęby dla porównania.
+7. Dobrze. Jeszcze chwilę. Za moment zakończę nagrywanie.
 
 **kanalowe_ropien**
-0. Telefon 20 do 30 centymetrów od ust. Włącz lampę.
-3. Pokaż ząb i dziąsło, które są najbardziej zmienione.
-7. Wskaż palcem to miejsce.
-10. Przesuń na bok — pokaż obrzęk lub dziąsło z boku.
-14. Otwórz szeroko usta i powiedz A — pokaż gardło.
-18. Opuść telefon i pokaż brodę oraz szyję z obu stron.
-22. Prawie gotowe — przytrzymaj jeszcze chwilę.
+1. Powoli otwórz usta.
+2. Pokaż ząb i dziąsło, które są najbardziej zmienione.
+3. Wskaż palcem to miejsce.
+4. Przesuń telefon na bok. Pokaż obrzęk lub dziąsło z boku.
+5. Otwórz szeroko usta i powiedz A. Pokaż gardło.
+6. Opuść telefon. Pokaż brodę oraz szyję z obu stron.
+7. Dobrze. Jeszcze chwilę. Za moment zakończę nagrywanie.
 
 **dziasla**
-0. Telefon 20 do 30 centymetrów od ust. Włącz lampę.
-3. Odsłoń palcem wargę i pokaż dziąsła z przodu.
-7. Przesuń palcem wzdłuż dziąseł w prawą stronę.
-11. Teraz w lewo.
-15. Pokaż dziąsło od strony języka, jeśli możesz.
-19. Prawie gotowe — przytrzymaj jeszcze chwilę.
+1. Powoli otwórz usta.
+2. Delikatnie odsłoń palcem wargę. Pokaż dziąsła z przodu.
+3. Powoli przesuń palcem wzdłuż dziąseł w prawą stronę.
+4. Teraz w lewo.
+5. Pokaż dziąsło od strony języka, jeśli możesz.
+6. Dobrze. Jeszcze chwilę. Za moment zakończę nagrywanie.
 
 **ogolny**
-0. Telefon 20 do 30 centymetrów od ust. Włącz lampę.
-3. Otwórz usta i pokaż zęby górne i dolne z przodu.
-7. Przesuń telefon na bok w prawo.
-10. Teraz na bok w lewo.
-13. Otwórz szeroko i pokaż gardło.
-17. Zamknij usta i pokaż uśmiech.
-20. Prawie gotowe — przytrzymaj jeszcze chwilę.
+1. Powoli otwórz usta. Pokaż zęby górne i dolne z przodu.
+2. Powoli przesuń telefon na bok w prawo.
+3. Teraz na bok w lewo.
+4. Otwórz szeroko usta i pokaż gardło.
+5. Zamknij usta i pokaż uśmiech.
+6. Dobrze. Jeszcze chwilę. Za moment zakończę nagrywanie.
 
 **brak_zeba**
-0. Telefon 20 do 30 centymetrów od ust. Włącz lampę.
-3. Pokaż miejsce po brakującym zębie z przodu.
-7. Wskaż palcem lukę po zębie.
-10. Przesuń na bok — pokaż lukę z profilu.
-14. Zamknij zęby i pokaż cały łuk.
-18. Prawie gotowe — przytrzymaj jeszcze chwilę.
+1. Powoli otwórz usta. Pokaż miejsce po brakującym zębie z przodu.
+2. Wskaż palcem lukę po zębie.
+3. Powoli przesuń telefon na bok. Pokaż lukę z profilu.
+4. Zamknij zęby i pokaż cały łuk.
+5. Dobrze. Jeszcze chwilę. Za moment zakończę nagrywanie.
 
 **proteza**
-0. Telefon 20 do 30 centymetrów od ust. Włącz lampę.
-3. Pokaż protezę, koronę lub most z przodu.
-7. Przesuń na bok w prawo.
-10. Teraz na bok w lewo.
-13. Zamknij zęby — pokaż zgryz.
-17. Pokaż okoliczne dziąsła.
-20. Prawie gotowe — przytrzymaj jeszcze chwilę.
+1. Powoli otwórz usta. Pokaż protezę, koronę lub most z przodu.
+2. Powoli przesuń telefon na bok w prawo.
+3. Teraz na bok w lewo.
+4. Zamknij zęby. Pokaż zgryz.
+5. Pokaż okoliczne dziąsła.
+6. Dobrze. Jeszcze chwilę. Za moment zakończę nagrywanie.
 
 **zgryz**
-0. Telefon 20 do 30 centymetrów od ust. Włącz lampę.
-3. Zamknij zęby i pokaż zgryz z przodu.
-7. Obróć głowę — pokaż zgryz z prawego boku.
-11. Teraz z lewego boku.
-15. Pokaż zęby dolne bez zwarcia.
-19. Prawie gotowe — przytrzymaj jeszcze chwilę.
+1. Zamknij zęby. Pokaż zgryz z przodu.
+2. Powoli obróć głowę. Pokaż zgryz z prawego boku.
+3. Teraz z lewego boku.
+4. Pokaż zęby dolne bez zwarcia.
+5. Dobrze. Jeszcze chwilę. Za moment zakończę nagrywanie.
 
 **estetyka**
-0. Trzymaj telefon 25 do 35 centymetrów od twarzy. Unikaj ostrego światła z tyłu.
-3. Uśmiechnij się — pokaż zęby w zgryzie.
-7. Obróć głowę 45 stopni w lewo.
-10. Teraz 45 stopni w prawo.
-13. Pokaż zęby górne i dolne osobno.
-17. Prawie gotowe — przytrzymaj jeszcze chwilę.
+1. Uśmiechnij się. Pokaż zęby w zgryzie.
+2. Powoli obróć głowę o czterdzieści pięć stopni w lewo.
+3. Teraz o czterdzieści pięć stopni w prawo.
+4. Pokaż zęby górne i dolne osobno.
+5. Dobrze. Jeszcze chwilę. Za moment zakończę nagrywanie.
 
-## Reakcje na metryki kadru (podczas nagrywania, max 1×/3,5 s)
+## Reakcje na metryki kadru (podczas nagrywania, tylko gdy lektor milczy, min. 1×/6 s)
 
-- jasność < 45 → „Ciemno. Włącz lampę lub obróć się w stronę światła.”
-- jasność > 215 → „Za jasno. Odsuń się od okna.”
-- ostrość (wariancja Laplace'a) < 20 → „Obraz jest rozmyty. Przytrzymaj telefon nieruchomo przez chwilę.”
-- po 5 s udział jasnych, mało nasyconych pikseli < 3% → „Przybliż telefon — zęby powinny wypełniać środek kadru.”
+Kolejka mowy (`speechQ`) sprawia, że podpowiedź **nie przerywa** polecenia scenariusza — czeka, aż lektor skończy.
+
+- jasność < 45 → „Jest ciemno. Włącz lampę lub obróć się w stronę światła.”
+- jasność > 215 → „Jest za jasno. Odsuń się od okna.”
+- ostrość (mean|Laplacian| / jasność × 1000) < 60 → „Obraz jest rozmyty. Przytrzymaj telefon nieruchomo.”
+- po 5 s udział jasnych, mało nasyconych pikseli w środku kadru (20–80%) < 12% → „Przybliż telefon. Zęby powinny wypełniać środek kadru.”
 
 ## Walidacja po nagraniu
 
-Zaliczone, gdy: **czas ≥ `min`** scenariusza, **jakość techniczna** (≥ połowa próbek QC OK), **obie odpowiedzi samooceny** zaznaczone, **fazy** (czas ≥ 0,9 × `min`). W przeciwnym razie: lista braków + „Nagraj ponownie wg wskazówek”; można też świadomie zaznaczyć „Akceptuję ostrzeżenia walidacji”.
+Zaliczone, gdy: **czas ≥ `min`** scenariusza, **jakość techniczna** (≥ połowa próbek QC OK), **obie odpowiedzi samooceny** zaznaczone, **fazy** (czas ≥ 0,9 × `min`). W przeciwnym razie: lista braków + „Nagraj ponownie wg wskazówek”; można też świadomie zaznaczyć „Akceptuję ostrzeżenia walidacji”. Dodatkowo pokazywane są procenty z podpowiedzi na żywo (światło / rozmycie / kadr).

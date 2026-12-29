@@ -70,7 +70,7 @@ function ok( $cond, $label ) {
 }
 
 /* 0. Sanity: wersja */
-ok( '0.5' === DP_ENGINE01_VERSION, 'wersja 0.5' );
+ok( '0.6' === DP_ENGINE01_VERSION, 'wersja 0.6' );
 
 /* 1. Red flagi */
 $rf = dp_engine01_evaluate(
@@ -242,6 +242,43 @@ ok( dp_engine01_dedupe_key( array( 'title' => 'Klinika X', 'address' => 'Os. Sł
 ok( 'klinika x|1' === dp_engine01_title_number_key( array( 'title' => 'Klinika X', 'address' => 'ul. Testowa 1, 00-001 Warszawa' ) ), 'title_number_key tytul+numer' );
 ok( '' === dp_engine01_title_number_key( array( 'title' => '', 'address' => 'ul. Testowa 1' ) ), 'title_number_key bez tytulu → pusty' );
 ok( '' === dp_engine01_title_number_key( array( 'title' => 'Klinika X', 'address' => 'brak numeru' ) ), 'title_number_key bez numeru → pusty' );
+
+/* 8. v0.6: sortowanie gabinetów — czysta funkcja dp_engine01_apply_sort (m.in. NFZ) */
+$mk_cab = function ( $id, $nfz, $slot, $dist, $score, $matched ) {
+	return array(
+		'score'   => $score,
+		'matched' => $matched,
+		'info'    => array( 'id' => $id, 'title' => 'Gabinet ' . $id, 'nfz' => $nfz, 'slot_days' => $slot, 'distance' => $dist, 'address' => 'Testowa ' . $id ),
+	);
+};
+$cab_rows = array(
+	$mk_cab( 1, false, null, null, 9, true ),
+	$mk_cab( 2, true, 4, 12.5, 8, true ),
+	$mk_cab( 3, true, 1, 3.2, 7, false ),
+	$mk_cab( 4, true, null, null, 6, false ),
+	$mk_cab( 5, true, 2, 8.0, 5, false ),
+);
+$ids_of = function ( $res ) {
+	return array_map( function ( $x ) { return $x['info']['id']; }, $res['rows'] );
+};
+$res = dp_engine01_apply_sort( $cab_rows, 'nfz', null, null, 3 );
+ok( array( 2, 3, 4 ) === $ids_of( $res ), 'apply_sort nfz: tylko gabinety NFZ, limit 3, kolejność wg score' );
+ok( '' === $res['notice'], 'apply_sort nfz: brak komunikatu gdy wynik >= limit' );
+ok( 'nfz' === $res['sort'], 'apply_sort: zwraca sort' );
+$res = dp_engine01_apply_sort( $cab_rows, 'nfz', null, null, 5 );
+ok( 4 === count( $res['rows'] ) && false !== strpos( $res['notice'], '4 gabinet' ), 'apply_sort nfz: komunikat o mniejszej liczbie NFZ' );
+$res = dp_engine01_apply_sort( array( $mk_cab( 1, false, 1, null, 5, true ), $mk_cab( 2, false, null, null, 4, true ) ), 'nfz', null, null, 3 );
+ok( 0 === count( $res['rows'] ) && false !== strpos( $res['notice'], 'Brak gabinetów z umową NFZ' ), 'apply_sort nfz: brak NFZ → pusty wynik + komunikat' );
+$res = dp_engine01_apply_sort( $cab_rows, 'slot', null, null, 3 );
+ok( array( 3, 5, 2 ) === $ids_of( $res ), 'apply_sort slot: rosnąco po slot_days' );
+$res = dp_engine01_apply_sort( $cab_rows, 'distance', null, null, 3 );
+ok( 0 === count( $res['rows'] ) && false !== strpos( $res['notice'], 'lokalizacji' ), 'apply_sort distance: bez lokalizacji → komunikat' );
+$res = dp_engine01_apply_sort( $cab_rows, 'distance', 52.2, 21.0, 3 );
+ok( array( 3, 5, 2 ) === $ids_of( $res ), 'apply_sort distance: rosnąco po odległości' );
+$res = dp_engine01_apply_sort( $cab_rows, 'best', null, null, 2 );
+ok( array( 1, 2 ) === $ids_of( $res ), 'apply_sort best: pierwsze wg score' );
+$res = dp_engine01_apply_sort( $cab_rows, 'bzdura', null, null, 2 );
+ok( 'best' === $res['sort'] && array( 1, 2 ) === $ids_of( $res ), 'apply_sort: nieznany sort → best' );
 
 echo 'Testy DP-ENGINE-01 (reguly PHP): pass=' . $pass . ' fail=' . $fail . "\n";
 exit( $fail > 0 ? 1 : 0 );

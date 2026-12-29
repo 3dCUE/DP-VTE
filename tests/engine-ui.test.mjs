@@ -16,7 +16,7 @@ function forbidden(needle, label) {
 }
 
 // Wersja i shortcode
-must("'0.5'", 'wersja 0.5');
+must("'0.6'", 'wersja 0.6');
 must("add_shortcode( 'dentpilot_analiza_ai'");
 must("id=\"dp-eng-open\"");
 
@@ -39,6 +39,15 @@ forbidden('output=embed', 'iframe Google usunięty w v0.5');
 forbidden('<iframe', 'brak iframe w snippecie');
 forbidden('6000000', 'bitrate podniesiony do 8 Mbps');
 forbidden('id=\"dp-eng-sort\"', 'select sortowania zastąpiony chipami');
+
+// v0.6: kolejka mowy (bez cancel), spokojniejszy lektor (0.88/0.95), „Koniec nagrywania”,
+// fazy sekwencyjne, wybór gabinetu w kroku 4 na przyciskach, czysta logika sortowania + nfz_total, limit 60 MB
+['dp_engine01_apply_sort', 'nfz_total', 'dp_engine01_video_max_mb', 'speechQ', 'pumpSpeech', 'speakNow', 'speechEstimate', 'u.rate = 0.88', 'u.pitch = 0.95', 'Koniec nagrywania', 'Nagrywanie rozpoczęte', 'runPhaseScript', 'dp-eng-recdot', 'dp-eng-clinic-opts', 'dp-clinic-opt', 'role=\"radiogroup\"', 'renderClinicOpts', 'markClinicOpts', 'cabNotice'].forEach((s) => must(s));
+forbidden('<select name=\"clinic\"', 'krok 4: wybór gabinetu na przyciskach (bez listy rozwijanej)');
+forbidden('u.rate = 1', 'tempo lektora ma być spokojniejsze');
+forbidden('lastSpeak', 'stare pole lastSpeak zastąpione lastHint');
+forbidden('setTimeout(beginCapture, 3000)', 'start po skończeniu zapowiedzi, nie po sztywnych 3 s');
+forbidden('25 * MB_IN_BYTES', 'limit wideo podniesiony do 60 MB (filtr)');
 
 // Overlay (czyste okno badania)
 ['id="dp-eng"', 'id="dp-eng-close"', 'dp-eng-lock', 'aria-label="Zamknij badanie"'].forEach((s) => must(s));

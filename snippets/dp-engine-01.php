@@ -32,7 +32,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 if ( ! defined( 'DP_ENGINE01_VERSION' ) ) {
-	define( 'DP_ENGINE01_VERSION', '0.5' );
+	define( 'DP_ENGINE01_VERSION', '0.6' );
 }
 
 /* -------------------------------------------------------------------------
@@ -890,8 +890,78 @@ function dp_engine01_placowka_info( $id, $lat = null, $lon = null ) {
 	);
 }
 
+/* v0.6: czysta logika filtrowania/sortowania gabinetów (testowalna bez WordPressa) */
+function dp_engine01_apply_sort( $scored, $sort, $lat, $lon, $limit ) {
+	$limit = max( 1, (int) $limit );
+	$sort  = in_array( $sort, array( 'best', 'nfz', 'slot', 'distance' ), true ) ? $sort : 'best';
+	$rows  = array_values( (array) $scored );
+	$out   = array( 'rows' => array(), 'notice' => '', 'sort' => $sort );
+	if ( $sort === 'best' ) {
+		$out['rows'] = array_slice( $rows, 0, $limit );
+		return $out;
+	}
+	$filtered = array();
+	if ( $sort === 'nfz' ) {
+		foreach ( $rows as $row ) {
+			if ( ! empty( $row['info']['nfz'] ) ) {
+				$filtered[] = $row;
+			}
+		}
+		if ( empty( $filtered ) ) {
+			$out['notice'] = 'Brak gabinetów z umową NFZ w tym mieście — pokazujemy gabinety rekomendowane.';
+		} elseif ( count( $filtered ) < $limit ) {
+			$out['notice'] = 'W tym mieście mamy ' . count( $filtered ) . ' gabinet(y) z umową NFZ.';
+		}
+	} elseif ( $sort === 'slot' ) {
+		foreach ( $rows as $row ) {
+			if ( ! empty( $row['info']['slot_days'] ) ) {
+				$filtered[] = $row;
+			}
+		}
+		if ( empty( $filtered ) ) {
+			$out['notice'] = 'Gabinety nie zadeklarowały najbliższego terminu — pokazujemy gabinety rekomendowane.';
+		} else {
+			usort(
+				$filtered,
+				function ( $a, $b ) {
+					$sa = (int) $a['info']['slot_days'];
+					$sb = (int) $b['info']['slot_days'];
+					if ( $sa === $sb ) {
+						$qa = isset( $a['score'] ) ? (int) $a['score'] : 0;
+						$qb = isset( $b['score'] ) ? (int) $b['score'] : 0;
+						return $qb <=> $qa;
+					}
+					return $sa <=> $sb;
+				}
+			);
+		}
+	} elseif ( $lat === null || $lon === null ) {
+		$out['notice'] = 'Aby sortować po odległości, zezwól na dostęp do lokalizacji.';
+	} else {
+		foreach ( $rows as $row ) {
+			if ( isset( $row['info']['distance'] ) && $row['info']['distance'] !== null ) {
+				$filtered[] = $row;
+			}
+		}
+		if ( empty( $filtered ) ) {
+			$out['notice'] = 'Brak danych o położeniu gabinetów w tym mieście.';
+		} else {
+			usort(
+				$filtered,
+				function ( $a, $b ) {
+					return (float) $a['info']['distance'] <=> (float) $b['info']['distance'];
+				}
+			);
+		}
+	}
+	if ( ! empty( $filtered ) ) {
+		$out['rows'] = array_slice( $filtered, 0, $limit );
+	}
+	return $out;
+}
+
 function dp_engine01_find_cabinets( $city, $service_keys, $want_nfz = false, $lat = null, $lon = null, $limit = 3, $sort = 'best' ) {
-	$out       = array( 'cabinets' => array(), 'city_label' => '', 'notice' => '', 'fallback' => false, 'sort' => 'best' );
+	$out       = array( 'cabinets' => array(), 'city_label' => '', 'notice' => '', 'fallback' => false, 'sort' => 'best', 'total' => 0, 'nfz_total' => 0 );
 	$city_slug = sanitize_title( (string) $city );
 	if ( $city_slug === '' ) {
 		$out['notice'] = 'Wybierz miasto, aby dopasować gabinety.';
@@ -980,80 +1050,31 @@ function dp_engine01_find_cabinets( $city, $service_keys, $want_nfz = false, $la
 		}
 		$deduped[] = $row;
 	}
-	$scored      = $deduped;
-	$sort        = in_array( $sort, array( 'best', 'nfz', 'slot', 'distance' ), true ) ? $sort : 'best';
-	$out['sort'] = $sort;
-	$notice_sort = '';
-
-	/* v0.5: sortowanie = nowa trójka gabinetów spełniających kryterium (zapytanie po stronie serwera) */
-	if ( in_array( $sort, array( 'nfz', 'slot', 'distance' ), true ) ) {
-		$filtered = array();
-		if ( $sort === 'nfz' ) {
-			foreach ( $scored as $row ) {
-				if ( ! empty( $row['info']['nfz'] ) ) {
-					$filtered[] = $row;
-				}
-			}
-			if ( empty( $filtered ) ) {
-				$notice_sort = 'Brak gabinetów z umową NFZ w tym mieście — pokazujemy gabinety rekomendowane.';
-			} elseif ( count( $filtered ) < $limit ) {
-				$notice_sort = 'W tym mieście mamy ' . count( $filtered ) . ' gabinet(y) z umową NFZ.';
-			}
-		} elseif ( $sort === 'slot' ) {
-			foreach ( $scored as $row ) {
-				if ( ! empty( $row['info']['slot_days'] ) ) {
-					$filtered[] = $row;
-				}
-			}
-			if ( empty( $filtered ) ) {
-				$notice_sort = 'Gabinety nie zadeklarowały najbliższego terminu — pokazujemy gabinety rekomendowane.';
-			} else {
-				usort(
-					$filtered,
-					function ( $a, $b ) {
-						$sa = (int) $a['info']['slot_days'];
-						$sb = (int) $b['info']['slot_days'];
-						if ( $sa === $sb ) {
-							return $b['score'] <=> $a['score'];
-						}
-						return $sa <=> $sb;
-					}
-				);
-			}
-		} else {
-			if ( $lat === null || $lon === null ) {
-				$notice_sort = 'Aby sortować po odległości, zezwól na dostęp do lokalizacji.';
-			} else {
-				foreach ( $scored as $row ) {
-					if ( $row['info']['distance'] !== null ) {
-						$filtered[] = $row;
-					}
-				}
-				if ( empty( $filtered ) ) {
-					$notice_sort = 'Brak danych o położeniu gabinetów w tym mieście.';
-				} else {
-					usort(
-						$filtered,
-						function ( $a, $b ) {
-							return (float) $a['info']['distance'] <=> (float) $b['info']['distance'];
-						}
-					);
-				}
-			}
+	$scored    = $deduped;
+	$nfz_total = 0;
+	foreach ( $scored as $row ) {
+		if ( ! empty( $row['info']['nfz'] ) ) {
+			$nfz_total++;
 		}
-		if ( ! empty( $filtered ) ) {
-			$out['notice'] = $notice_sort;
-			foreach ( $filtered as $row ) {
-				if ( count( $picked ) >= $limit ) {
-					break;
-				}
+	}
+	$out['total']     = count( $scored );
+	$out['nfz_total'] = $nfz_total;
+	$sort             = in_array( $sort, array( 'best', 'nfz', 'slot', 'distance' ), true ) ? $sort : 'best';
+	$out['sort']      = $sort;
+
+	/* v0.6: sortowanie/filtrowanie w czystej funkcji (dp_engine01_apply_sort) — nowa trójka gabinetów */
+	if ( $sort !== 'best' ) {
+		$sorted = dp_engine01_apply_sort( $scored, $sort, $lat, $lon, $limit );
+		if ( ! empty( $sorted['rows'] ) ) {
+			$out['notice'] = $sorted['notice'];
+			foreach ( $sorted['rows'] as $row ) {
 				$picked[] = $row['info'];
 			}
 			$out['cabinets'] = $picked;
 			return $out;
 		}
-		if ( $notice_sort !== '' ) {
-			$out['notice'] = $notice_sort;
+		if ( $sorted['notice'] !== '' ) {
+			$out['notice'] = $sorted['notice'];
 		}
 	}
 
@@ -1132,7 +1153,7 @@ function dp_engine01_ajax_triage() {
 	$lon    = ( isset( $_POST['lon'] ) && is_numeric( $_POST['lon'] ) ) ? (float) $_POST['lon'] : null;
 	$sort   = ( isset( $_POST['sort'] ) && ! is_array( $_POST['sort'] ) ) ? sanitize_key( wp_unslash( $_POST['sort'] ) ) : 'best';
 
-	$cab = array( 'cabinets' => array(), 'city_label' => '', 'notice' => '', 'fallback' => false, 'sort' => $sort );
+	$cab = array( 'cabinets' => array(), 'city_label' => '', 'notice' => '', 'fallback' => false, 'sort' => $sort, 'total' => 0, 'nfz_total' => 0 );
 	if ( empty( $result['red_flag'] ) ) {
 		$cab = dp_engine01_find_cabinets( $in['city'], $result['service_keys'], ! empty( $in['nfz'] ), $lat, $lon, 3, $sort );
 	}
@@ -1144,6 +1165,8 @@ function dp_engine01_ajax_triage() {
 			'notice'     => $cab['notice'],
 			'cabinets'   => $cab['cabinets'],
 			'sort'       => isset( $cab['sort'] ) ? $cab['sort'] : 'best',
+			'total'      => isset( $cab['total'] ) ? (int) $cab['total'] : 0,
+			'nfz_total'  => isset( $cab['nfz_total'] ) ? (int) $cab['nfz_total'] : 0,
 		)
 	);
 }
@@ -1355,8 +1378,12 @@ function dp_engine01_store_video( $file, $dir ) {
 	if ( empty( $file['tmp_name'] ) || ! is_uploaded_file( $file['tmp_name'] ) ) {
 		return new WP_Error( 'dp_upload', 'Nieprawidłowy plik wideo.' );
 	}
-	if ( (int) $file['size'] > 25 * MB_IN_BYTES ) {
-		return new WP_Error( 'dp_upload', 'Nagranie jest za duże (maks. 25 MB).' );
+	$max_mb = (int) apply_filters( 'dp_engine01_video_max_mb', 60 );
+	if ( $max_mb < 5 ) {
+		$max_mb = 5;
+	}
+	if ( (int) $file['size'] > $max_mb * MB_IN_BYTES ) {
+		return new WP_Error( 'dp_upload', 'Nagranie jest za duże (maks. ' . $max_mb . ' MB).' );
 	}
 	if ( (int) $file['size'] < 2048 ) {
 		return new WP_Error( 'dp_upload', 'Nagranie jest zbyt krótkie lub uszkodzone.' );
@@ -2051,6 +2078,7 @@ function dp_engine01_render() {
 				<div class="dp-eng-video-wrap">
 					<video id="dp-eng-live" playsinline autoplay muted></video>
 				</div>
+				<div class="dp-eng-recdot" id="dp-eng-recdot" hidden><span></span>Nagrywanie</div>
 				<div class="dp-eng-cue" id="dp-eng-cue" aria-live="polite"></div>
 				<div class="dp-eng-progress"><span id="dp-eng-prog-bar"></span></div>
 				<div class="dp-eng-ind" id="dp-eng-ind" aria-hidden="true">
@@ -2100,9 +2128,9 @@ function dp_engine01_render() {
 			<h3>Krok 4: Zgody i przekazanie dossier</h3>
 			<p class="dp-eng-note">Nagranie, poster i wywiad trafią wyłącznie do wybranego gabinetu. Retencja: 30 dni, potem automatyczne usunięcie. Nagranie jest wysyłane dopiero po kliknięciu „Wyślij dossier”.</p>
 			<form id="dp-eng-consent" class="dp-eng-form" onsubmit="return false;">
-				<label class="dp-eng-full">Gabinet
-					<select name="clinic" id="dp-eng-clinic" required></select>
-				</label>
+				<p class="dp-eng-label">Gabinet (wybierz jednym kliknięciem) *</p>
+				<div class="dp-eng-clinic-opts" id="dp-eng-clinic-opts" role="radiogroup" aria-label="Wybór gabinetu"></div>
+				<input type="hidden" name="clinic" id="dp-eng-clinic" value="">
 				<div class="dp-eng-grid">
 					<label>Imię i nazwisko (opcjonalnie)<input type="text" name="c_name" maxlength="80" autocomplete="name"></label>
 					<label>Telefon *<input type="tel" name="c_phone" required placeholder="np. 600 100 200" autocomplete="tel" inputmode="tel"></label>
@@ -2146,6 +2174,10 @@ function dp_engine01_render() {
 		.dp-eng-rec-stage{background:#0b1220;border-radius:10px;padding:8px}
 		.dp-eng-video-wrap{background:#000;border-radius:8px;overflow:hidden;display:flex;justify-content:center}
 		.dp-eng-video-wrap video{width:100%;max-height:52vh;object-fit:cover}
+		.dp-eng-recdot{display:flex;align-items:center;gap:6px;color:#fca5a5;font-size:12px;font-weight:700;margin:2px 0 4px;letter-spacing:.3px;text-transform:uppercase}
+		.dp-eng-recdot[hidden]{display:none!important}
+		.dp-eng-recdot span{width:10px;height:10px;border-radius:50%;background:#ef4444;animation:dp-eng-pulse 1.2s infinite}
+		@keyframes dp-eng-pulse{0%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.8)}100%{opacity:1;transform:scale(1)}}
 		.dp-eng-cue{min-height:42px;color:#fff;font-size:14px;font-weight:600;text-align:center;padding:8px 4px;line-height:1.35}
 		.dp-eng-progress{height:6px;background:#1e293b;border-radius:4px;overflow:hidden;margin:4px 0 8px}
 		.dp-eng-progress span{display:block;height:100%;width:0;background:#38bdf8}
@@ -2189,6 +2221,13 @@ function dp_engine01_render() {
 		.dp-eng-form label{display:block;font-weight:600;font-size:13px;color:#334155;margin-bottom:6px}
 		.dp-eng-form input[type=text],.dp-eng-form input[type=tel],.dp-eng-form input[type=email],.dp-eng-form select,.dp-eng-form textarea{width:100%;box-sizing:border-box;padding:11px 10px;border:1px solid #cbd8e3;border-radius:10px;font-size:16px;background:#fafcfe;font-weight:400;margin-top:4px}
 		.dp-eng-full{display:block;margin-bottom:10px}
+		.dp-eng-clinic-opts{display:grid;gap:8px;margin:6px 0 12px}
+		.dp-clinic-opt{display:block;width:100%;text-align:left;background:#fafcfe;border:1px solid #cbd8e3;border-radius:10px;padding:12px 14px;font-size:15px;color:#0f2a44;cursor:pointer;min-height:48px}
+		.dp-clinic-opt:hover{background:#f1f7fd}
+		.dp-clinic-opt.is-active{border-color:#0284c7;box-shadow:0 0 0 1px #0284c7;background:#e0f2fe}
+		.dp-clinic-opt:focus-visible{outline:2px solid #0369a1;outline-offset:2px}
+		.dp-clinic-opt-name{display:block;font-weight:700}
+		.dp-clinic-opt-meta{display:block;font-size:13px;color:#475569;margin-top:2px}
 		.dp-eng-checks{display:flex;flex-direction:column;gap:8px;margin:12px 0}
 		.dp-eng-check{display:flex!important;align-items:flex-start;gap:8px;font-weight:500!important;font-size:14px!important;line-height:1.4}
 		.dp-eng-check input{width:20px;height:20px;margin-top:1px;flex:0 0 auto}
@@ -2516,13 +2555,23 @@ function dp_engine01_render() {
 			}
 
 			var voice = null;
+			/* v0.6: preferuj spokojniejszy głos pl-PL; jeśli w telefonie jest jeden — zostaje ten sam */
+			var VOICE_PREF = ['microsoft marek', 'microsoft paulina', 'google polski', 'polish'];
 			function pickVoice() {
 				try {
 					if (!window.speechSynthesis) { return; }
 					var vs = speechSynthesis.getVoices() || [];
+					var pl = [];
 					for (var i = 0; i < vs.length; i++) {
-						if (/^pl/i.test(vs[i].lang) || /polish/i.test(vs[i].name)) { voice = vs[i]; return; }
+						if (/^pl/i.test(vs[i].lang) || /polish/i.test(vs[i].name)) { pl.push(vs[i]); }
 					}
+					if (!pl.length) { voice = null; return; }
+					for (var k = 0; k < VOICE_PREF.length; k++) {
+						for (var j = 0; j < pl.length; j++) {
+							if (String(pl[j].name || '').toLowerCase().indexOf(VOICE_PREF[k]) > -1) { voice = pl[j]; return; }
+						}
+					}
+					voice = pl[0];
 				} catch (e) {}
 			}
 			if (window.speechSynthesis) {
@@ -2533,19 +2582,63 @@ function dp_engine01_render() {
 				var box = document.getElementById('dp-eng-cue');
 				if (box) { box.textContent = text; }
 			}
-			function speak(text) {
+			/* v0.6: kolejka mowy — zdania nie przerywają się nawzajem (cancel tylko w speechStop / speakNow) */
+			var speechQ = [];
+			var speechBusy = false;
+			function speechEstimate(text) {
+				return Math.max(1800, Math.min(12000, Math.round((String(text || '').length / 12) * 1000)));
+			}
+			function speak(text, cb) {
 				showCue(text);
+				if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+					if (cb) { setTimeout(cb, 900); }
+					return;
+				}
+				speechQ.push({ text: String(text), cb: cb || null });
+				pumpSpeech();
+			}
+			function pumpSpeech() {
+				if (speechBusy || !speechQ.length) { return; }
+				var item = speechQ.shift();
+				speechBusy = true;
+				var done = false;
+				var finish = function () {
+					if (done) { return; }
+					done = true;
+					speechBusy = false;
+					if (item.cb) { try { item.cb(); } catch (e) {} }
+					setTimeout(pumpSpeech, 80);
+				};
 				try {
-					if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) { return; }
-					speechSynthesis.cancel();
-					var u = new SpeechSynthesisUtterance(text);
+					var u = new SpeechSynthesisUtterance(item.text);
 					u.lang = 'pl-PL';
 					if (voice) { u.voice = voice; }
-					u.rate = 1;
+					/* v0.6: spokojniejszy lektor — wolniejsze tempo i niższy ton */
+					u.rate = 0.88;
+					u.pitch = 0.95;
+					u.volume = 1;
+					u.onend = finish;
+					u.onerror = finish;
 					speechSynthesis.speak(u);
-				} catch (e) {}
+					try { speechSynthesis.resume(); } catch (e) {}
+					setTimeout(function () { try { speechSynthesis.resume(); } catch (e) {} }, 300);
+					setTimeout(finish, speechEstimate(item.text) + 1800);
+				} catch (e) {
+					finish();
+				}
+			}
+			/* v0.6: natychmiastowa wypowiedź (tylko „Koniec nagrywania”) — czyści kolejkę, żeby komunikat był wyraźny */
+			function speakNow(text, cb) {
+				speechQ = [];
+				var had = speechBusy;
+				speechBusy = false;
+				try { if (window.speechSynthesis) { speechSynthesis.cancel(); } } catch (e) {}
+				if (had) { setTimeout(function () { speak(text, cb); }, 90); }
+				else { speak(text, cb); }
 			}
 			function speechStop() {
+				speechQ = [];
+				speechBusy = false;
 				try { if (window.speechSynthesis) { speechSynthesis.cancel(); } } catch (e) {}
 			}
 			function vibrate(pattern) {
@@ -2623,13 +2716,14 @@ function dp_engine01_render() {
 				Array.prototype.forEach.call(steps, function (s) {
 					s.hidden = parseInt(s.getAttribute('data-step'), 10) !== n;
 				});
-				if (n !== 2) { stopCapture(); }
+				if (n !== 2) { stopCapture('nav'); }
 				if (n === 1 && !state.located) { locate(); }
 				if (n === 2) {
 					var desk = document.getElementById('dp-eng-desktop');
 					if (desk && !isTouch) { desk.hidden = false; ensureQr(); saveHandoff(); }
 					renderScenario();
 				}
+				if (n === 4) { renderClinicOpts(); }
 				if (root.scrollTo) { root.scrollTo(0, 0); }
 			}
 			function openOverlay(n) {
@@ -2641,7 +2735,7 @@ function dp_engine01_render() {
 				}
 			}
 			function closeOverlay() {
-				stopCapture();
+				stopCapture('close');
 				speechStop();
 				root.hidden = true;
 				document.documentElement.className = document.documentElement.className.replace(/\s*dp-eng-lock/g, '');
@@ -2671,117 +2765,112 @@ function dp_engine01_render() {
 			var SCENARIOS = {
 				bol_zeba: {
 					title: 'Nagranie: ząb, który boli',
-					intro: 'Nagrywamy 25–30 s. Trzymaj telefon 20–30 cm od ust, tylną kamerą, z włączoną lampą. Mówimy Ci, co robić.',
-					min: 22, max: 34,
+					intro: 'Nagrywamy około 40 sekund. Trzymaj telefon spokojnie, tylną kamerą, z włączoną lampą. Będę mówił powoli, co robić.',
+					min: 24, max: 60,
 					phases: [
-						[0, 'Trzymaj telefon 20 do 30 centymetrów od ust. Włącz lampę.'],
-						[3000, 'Otwórz usta. Pokaż ząb, który boli — najpierw z przodu.'],
-						[7000, 'Wskaż palcem ząb, który boli.'],
-						[10000, 'Przesuń telefon na bok — pokaż ten ząb z boku.'],
-						[14000, 'Podnieś palcem wargę i pokaż dziąsło przy tym zębie.'],
-						[18000, 'Przesuń na drugą stronę i pokaż zęby dla porównania.'],
-						[22000, 'Prawie gotowe — przytrzymaj jeszcze chwilę.']
+						{ text: 'Powoli otwórz usta.', gap: 2200 },
+						{ text: 'Pokaż ząb, który boli — najpierw z przodu.', gap: 2600 },
+						{ text: 'Wskaż palcem ten ząb.', gap: 2200 },
+						{ text: 'Teraz powoli przesuń telefon na bok. Pokaż ten ząb z boku.', gap: 2600 },
+						{ text: 'Delikatnie podnieś palcem wargę. Pokaż dziąsło przy tym zębie.', gap: 2600 },
+						{ text: 'Przesuń telefon na drugą stronę. Pokaż zęby dla porównania.', gap: 2600 },
+						{ text: 'Dobrze. Jeszcze chwilę. Za moment zakończę nagrywanie.', gap: 2600 }
 					],
 					checks: ['Udało się pokazać ząb, który boli', 'Widać dziąsło przy tym zębie']
 				},
 				kanalowe_ropien: {
 					title: 'Nagranie: kanałowe / ropień',
-					intro: 'Nagrywamy 25–30 s. Pokaż miejsce, które boli lub jest obrzęknięte, oraz okolicę gardła i szyi.',
-					min: 22, max: 34,
+					intro: 'Nagrywamy około 40 sekund. Pokażemy miejsce, które boli lub jest obrzęknięte, a potem okolicę gardła i szyi. Mówię powoli, co robić.',
+					min: 24, max: 60,
 					phases: [
-						[0, 'Telefon 20 do 30 centymetrów od ust. Włącz lampę.'],
-						[3000, 'Pokaż ząb i dziąsło, które są najbardziej zmienione.'],
-						[7000, 'Wskaż palcem to miejsce.'],
-						[10000, 'Przesuń na bok — pokaż obrzęk lub dziąsło z boku.'],
-						[14000, 'Otwórz szeroko usta i powiedz A — pokaż gardło.'],
-						[18000, 'Opuść telefon i pokaż brodę oraz szyję z obu stron.'],
-						[22000, 'Prawie gotowe — przytrzymaj jeszcze chwilę.']
+						{ text: 'Powoli otwórz usta.', gap: 2200 },
+						{ text: 'Pokaż ząb i dziąsło, które są najbardziej zmienione.', gap: 2600 },
+						{ text: 'Wskaż palcem to miejsce.', gap: 2200 },
+						{ text: 'Przesuń telefon na bok. Pokaż obrzęk lub dziąsło z boku.', gap: 2600 },
+						{ text: 'Otwórz szeroko usta i powiedz A. Pokaż gardło.', gap: 2600 },
+						{ text: 'Opuść telefon. Pokaż brodę oraz szyję z obu stron.', gap: 2600 },
+						{ text: 'Dobrze. Jeszcze chwilę. Za moment zakończę nagrywanie.', gap: 2600 }
 					],
 					checks: ['Pokazano zmienione miejsce', 'Pokazano gardło lub okolicę szyi']
 				},
 				dziasla: {
 					title: 'Nagranie: dziąsła',
-					intro: 'Nagrywamy 20–25 s. Pokaż dziąsła z przodu i z boków — możesz pomóc sobie palcem.',
-					min: 18, max: 28,
+					intro: 'Nagrywamy około 35 sekund. Pokażemy dziąsła z przodu i z boków. Mówię powoli, co robić.',
+					min: 22, max: 55,
 					phases: [
-						[0, 'Telefon 20 do 30 centymetrów od ust. Włącz lampę.'],
-						[3000, 'Odsłoń palcem wargę i pokaż dziąsła z przodu.'],
-						[7000, 'Przesuń palcem wzdłuż dziąseł w prawą stronę.'],
-						[11000, 'Teraz w lewo.'],
-						[15000, 'Pokaż dziąsło od strony języka, jeśli możesz.'],
-						[19000, 'Prawie gotowe — przytrzymaj jeszcze chwilę.']
+						{ text: 'Powoli otwórz usta.', gap: 2200 },
+						{ text: 'Delikatnie odsłoń palcem wargę. Pokaż dziąsła z przodu.', gap: 2400 },
+						{ text: 'Powoli przesuń palcem wzdłuż dziąseł w prawą stronę.', gap: 2400 },
+						{ text: 'Teraz w lewo.', gap: 2200 },
+						{ text: 'Pokaż dziąsło od strony języka, jeśli możesz.', gap: 2400 },
+						{ text: 'Dobrze. Jeszcze chwilę. Za moment zakończę nagrywanie.', gap: 2400 }
 					],
 					checks: ['Pokazano dziąsła z przodu', 'Pokazano dziąsła z obu stron']
 				},
 				ogolny: {
 					title: 'Nagranie: przegląd jamy ustnej',
-					intro: 'Nagrywamy 20–25 s. Pokaż zęby z przodu, z boków i gardło.',
-					min: 18, max: 28,
+					intro: 'Nagrywamy około 35 sekund. Pokażemy zęby z przodu, z boków i gardło. Mówię powoli, co robić.',
+					min: 22, max: 55,
 					phases: [
-						[0, 'Telefon 20 do 30 centymetrów od ust. Włącz lampę.'],
-						[3000, 'Otwórz usta i pokaż zęby górne i dolne z przodu.'],
-						[7000, 'Przesuń telefon na bok w prawo.'],
-						[10000, 'Teraz na bok w lewo.'],
-						[13000, 'Otwórz szeroko i pokaż gardło.'],
-						[17000, 'Zamknij usta i pokaż uśmiech.'],
-						[20000, 'Prawie gotowe — przytrzymaj jeszcze chwilę.']
+						{ text: 'Powoli otwórz usta. Pokaż zęby górne i dolne z przodu.', gap: 2400 },
+						{ text: 'Powoli przesuń telefon na bok w prawo.', gap: 2400 },
+						{ text: 'Teraz na bok w lewo.', gap: 2400 },
+						{ text: 'Otwórz szeroko usta i pokaż gardło.', gap: 2400 },
+						{ text: 'Zamknij usta i pokaż uśmiech.', gap: 2400 },
+						{ text: 'Dobrze. Jeszcze chwilę. Za moment zakończę nagrywanie.', gap: 2400 }
 					],
 					checks: ['Pokazano zęby z przodu', 'Pokazano boki i gardło']
 				},
 				brak_zeba: {
 					title: 'Nagranie: brak zęba / implant',
-					intro: 'Nagrywamy 20–25 s. Pokaż miejsce po brakującym zębie i sąsiednie zęby.',
-					min: 18, max: 28,
+					intro: 'Nagrywamy około 35 sekund. Pokażemy miejsce po brakującym zębie i sąsiednie zęby. Mówię powoli, co robić.',
+					min: 22, max: 55,
 					phases: [
-						[0, 'Telefon 20 do 30 centymetrów od ust. Włącz lampę.'],
-						[3000, 'Pokaż miejsce po brakującym zębie z przodu.'],
-						[7000, 'Wskaż palcem lukę po zębie.'],
-						[10000, 'Przesuń na bok — pokaż lukę z profilu.'],
-						[14000, 'Zamknij zęby i pokaż cały łuk.'],
-						[18000, 'Prawie gotowe — przytrzymaj jeszcze chwilę.']
+						{ text: 'Powoli otwórz usta. Pokaż miejsce po brakującym zębie z przodu.', gap: 2400 },
+						{ text: 'Wskaż palcem lukę po zębie.', gap: 2200 },
+						{ text: 'Powoli przesuń telefon na bok. Pokaż lukę z profilu.', gap: 2400 },
+						{ text: 'Zamknij zęby i pokaż cały łuk.', gap: 2400 },
+						{ text: 'Dobrze. Jeszcze chwilę. Za moment zakończę nagrywanie.', gap: 2400 }
 					],
 					checks: ['Pokazano lukę z przodu i z boku', 'Widać sąsiednie zęby']
 				},
 				proteza: {
 					title: 'Nagranie: proteza / korona / most',
-					intro: 'Nagrywamy 20–25 s. Pokaż protezę lub koronę z przodu i z boków oraz zgryz.',
-					min: 18, max: 28,
+					intro: 'Nagrywamy około 35 sekund. Pokażemy protezę lub koronę z przodu, z boków oraz zgryz. Mówię powoli, co robić.',
+					min: 22, max: 55,
 					phases: [
-						[0, 'Telefon 20 do 30 centymetrów od ust. Włącz lampę.'],
-						[3000, 'Pokaż protezę, koronę lub most z przodu.'],
-						[7000, 'Przesuń na bok w prawo.'],
-						[10000, 'Teraz na bok w lewo.'],
-						[13000, 'Zamknij zęby — pokaż zgryz.'],
-						[17000, 'Pokaż okoliczne dziąsła.'],
-						[20000, 'Prawie gotowe — przytrzymaj jeszcze chwilę.']
+						{ text: 'Powoli otwórz usta. Pokaż protezę, koronę lub most z przodu.', gap: 2400 },
+						{ text: 'Powoli przesuń telefon na bok w prawo.', gap: 2400 },
+						{ text: 'Teraz na bok w lewo.', gap: 2400 },
+						{ text: 'Zamknij zęby. Pokaż zgryz.', gap: 2400 },
+						{ text: 'Pokaż okoliczne dziąsła.', gap: 2400 },
+						{ text: 'Dobrze. Jeszcze chwilę. Za moment zakończę nagrywanie.', gap: 2400 }
 					],
 					checks: ['Pokazano protezę lub koronę', 'Widać zgryz']
 				},
 				zgryz: {
 					title: 'Nagranie: zgryz / aparat',
-					intro: 'Nagrywamy 20–25 s. Pokaż zgryz z przodu i z obu boków.',
-					min: 18, max: 28,
+					intro: 'Nagrywamy około 35 sekund. Pokażemy zgryz z przodu i z obu boków. Mówię powoli, co robić.',
+					min: 22, max: 55,
 					phases: [
-						[0, 'Telefon 20 do 30 centymetrów od ust. Włącz lampę.'],
-						[3000, 'Zamknij zęby i pokaż zgryz z przodu.'],
-						[7000, 'Obróć głowę — pokaż zgryz z prawego boku.'],
-						[11000, 'Teraz z lewego boku.'],
-						[15000, 'Pokaż zęby dolne bez zwarcia.'],
-						[19000, 'Prawie gotowe — przytrzymaj jeszcze chwilę.']
+						{ text: 'Zamknij zęby. Pokaż zgryz z przodu.', gap: 2400 },
+						{ text: 'Powoli obróć głowę. Pokaż zgryz z prawego boku.', gap: 2400 },
+						{ text: 'Teraz z lewego boku.', gap: 2400 },
+						{ text: 'Pokaż zęby dolne bez zwarcia.', gap: 2400 },
+						{ text: 'Dobrze. Jeszcze chwilę. Za moment zakończę nagrywanie.', gap: 2400 }
 					],
 					checks: ['Pokazano zgryz z przodu', 'Pokazano oba boki']
 				},
 				estetyka: {
 					title: 'Nagranie: estetyka / wybielanie',
-					intro: 'Nagrywamy 20–25 s. Najlepiej w świetle dziennym, bez ostrego światła z tyłu.',
-					min: 18, max: 28,
+					intro: 'Nagrywamy około 35 sekund. Najlepiej w świetle dziennym. Mówię powoli, co robić.',
+					min: 22, max: 55,
 					phases: [
-						[0, 'Trzymaj telefon 25 do 35 centymetrów od twarzy. Unikaj ostrego światła z tyłu.'],
-						[3000, 'Uśmiechnij się — pokaż zęby w zgryzie.'],
-						[7000, 'Obróć głowę 45 stopni w lewo.'],
-						[10000, 'Teraz 45 stopni w prawo.'],
-						[13000, 'Pokaż zęby górne i dolne osobno.'],
-						[17000, 'Prawie gotowe — przytrzymaj jeszcze chwilę.']
+						{ text: 'Uśmiechnij się. Pokaż zęby w zgryzie.', gap: 2400 },
+						{ text: 'Powoli obróć głowę o czterdzieści pięć stopni w lewo.', gap: 2400 },
+						{ text: 'Teraz o czterdzieści pięć stopni w prawo.', gap: 2400 },
+						{ text: 'Pokaż zęby górne i dolne osobno.', gap: 2400 },
+						{ text: 'Dobrze. Jeszcze chwilę. Za moment zakończę nagrywanie.', gap: 2400 }
 					],
 					checks: ['Pokazano uśmiech z przodu', 'Pokazano oba profile']
 				},
@@ -2815,14 +2904,14 @@ function dp_engine01_render() {
 					ul.innerHTML = '';
 					sc.phases.forEach(function (p) {
 						var li = document.createElement('li');
-						li.textContent = p[1];
+						li.textContent = p.text;
 						ul.appendChild(li);
 					});
 				}
 			}
 
 			var MIMES = ['video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
-			var rec = { stream: null, recorder: null, chunks: [], timers: [], torch: false, watch: null, lastSpeak: 0, capturing: false, startAt: 0, maxMs: 30000 };
+			var rec = { stream: null, recorder: null, chunks: [], timers: [], torch: false, watch: null, lastHint: 0, capturing: false, startAt: 0, maxMs: 60000, endSaid: false };
 
 			function clearTimers() {
 				rec.timers.forEach(function (t) { clearTimeout(t); });
@@ -2842,16 +2931,29 @@ function dp_engine01_render() {
 				}
 				try { var live = document.getElementById('dp-eng-live'); if (live) { live.srcObject = null; } } catch (e) {}
 			}
+			function setRecDot(on) {
+				var dot = document.getElementById('dp-eng-recdot');
+				if (dot) { dot.hidden = !on; }
+			}
 			function hideStage() {
 				var st = document.getElementById('dp-eng-rec-stage');
 				if (st) { st.hidden = true; }
 				if (rec.watch) { clearInterval(rec.watch); rec.watch = null; }
+				setRecDot(false);
 			}
-			function stopCapture() {
+			/* v0.6: reason = 'manual' | 'timer' | 'script' | 'nav' | 'close' | 'reset' — „Koniec nagrywania” mówimy tylko przy realnym końcu */
+			function stopCapture(reason) {
 				clearTimers();
 				var was = rec.capturing;
 				rec.capturing = false;
+				setRecDot(false);
 				if (was) {
+					var sayEnd = (reason === undefined || reason === 'manual' || reason === 'timer' || reason === 'script');
+					if (sayEnd && !rec.endSaid) {
+						rec.endSaid = true;
+						showCue('Koniec nagrywania');
+						speakNow('Koniec nagrywania. Dziękuję.');
+					}
 					try {
 						if (rec.recorder && rec.recorder.state !== 'inactive') { rec.recorder.stop(); return; }
 					} catch (e) {}
@@ -2875,7 +2977,8 @@ function dp_engine01_render() {
 					msg.textContent = 'Ta przeglądarka nie nagrywa w przeglądarce — użyj „Użyj aparatu telefonu” lub wgraj plik wideo.';
 					return;
 				}
-				stopCapture();
+				stopCapture('reset');
+				speechStop();
 				msg.textContent = 'Uruchamiam tylną kamerę…';
 				var exact = { video: { facingMode: { exact: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }, audio: false };
 				var loose = { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }, audio: false };
@@ -2913,8 +3016,11 @@ function dp_engine01_render() {
 					rec.recorder.ondataavailable = function (e) { if (e.data && e.data.size) { rec.chunks.push(e.data); } };
 					rec.recorder.onstop = function () { onRecStop(); };
 					msg.textContent = '';
-					speak('Nagrywanie zacznie się za 3 sekundy. Trzymaj telefon dwadzieścia do trzydziestu centymetrów od ust.');
-					rec.timers.push(setTimeout(beginCapture, 3000));
+					/* v0.6: spokojna zapowiedź — czekamy aż lektor skończy, dopiero potem start nagrywania */
+					speak('Za chwilę zaczniemy nagrywanie. Trzymaj telefon około dwudziestu pięciu centymetrów od ust.', function () {
+						if (!rec.stream) { return; }
+						rec.timers.push(setTimeout(beginCapture, 1500));
+					});
 				}).catch(function () {
 					msg.textContent = 'Brak dostępu do tylnej kamery lub brak zgody. Użyj „Użyj aparatu telefonu” albo wgraj plik wideo.';
 				});
@@ -2923,25 +3029,51 @@ function dp_engine01_render() {
 				if (!rec.recorder) { return; }
 				try { rec.recorder.start(); } catch (e) { return; }
 				rec.capturing = true;
+				rec.endSaid = false;
 				rec.startAt = Date.now();
+				rec.lastHint = 0;
 				state.recStats = { samples: 0, lightBad: 0, sharpBad: 0, frameBad: 0, lightSum: 0, sharpSum: 0, frameSum: 0 };
 				vibrate(80);
 				var sc = state.scenario || SCENARIOS.ogolny;
-				rec.maxMs = Math.min(45000, (sc.max || 30) * 1000);
-				var lis = document.querySelectorAll('#dp-eng-phases li');
-				sc.phases.forEach(function (p, idx) {
-					rec.timers.push(setTimeout(function () {
-						if (rec.capturing) {
-							speak(p[1]);
-							Array.prototype.forEach.call(lis, function (li, i2) {
-								li.className = i2 < idx ? 'done' : (i2 === idx ? 'active' : '');
-							});
-						}
-					}, p[0]));
+				var est = 0;
+				(sc.phases || []).forEach(function (p) {
+					est += speechEstimate(p.text) + (typeof p.gap === 'number' ? p.gap : 1800);
 				});
+				rec.maxMs = Math.max(15000, Math.min(75000, est + 2500));
+				setRecDot(true);
 				rec.watch = setInterval(watchMetrics, 600);
-				rec.timers.push(setTimeout(function () { stopCapture(); }, rec.maxMs));
+				rec.timers.push(setTimeout(function () { stopCapture('timer'); }, rec.maxMs));
+				/* v0.6: wyraźny start — po skończeniu zapowiedzi odzywa się „Nagrywanie rozpoczęte”, potem sekwencja faz */
+				speak('Nagrywanie rozpoczęte.', function () { runPhaseScript(); });
 				updateProgress();
+			}
+			/* v0.6: fazy scenariusza sekwencyjnie — następne polecenie dopiero po skończeniu poprzedniego + pauza */
+			function runPhaseScript() {
+				var sc = state.scenario || SCENARIOS.ogolny;
+				var lis = document.querySelectorAll('#dp-eng-phases li');
+				var phases = sc.phases || [];
+				var idx = 0;
+				var mark = function (i) {
+					Array.prototype.forEach.call(lis, function (li, i2) {
+						li.className = i2 < i ? 'done' : (i2 === i ? 'active' : '');
+					});
+				};
+				var nextPhase = function () {
+					if (!rec.capturing) { return; }
+					if (idx >= phases.length) {
+						rec.timers.push(setTimeout(function () { stopCapture('script'); }, 2500));
+						return;
+					}
+					var ph = phases[idx];
+					mark(idx);
+					var gap = (typeof ph.gap === 'number') ? ph.gap : 1800;
+					idx++;
+					speak(ph.text, function () {
+						if (!rec.capturing) { return; }
+						rec.timers.push(setTimeout(nextPhase, gap));
+					});
+				};
+				nextPhase();
 			}
 			function updateProgress() {
 				var bar = document.getElementById('dp-eng-prog-bar');
@@ -3017,11 +3149,13 @@ function dp_engine01_render() {
 					state.recStats.sharpSum += sharp;
 					state.recStats.frameSum += toothRatio;
 				}
-				if (now - rec.lastSpeak < 3000) { return; }
-				if (luma < 45) { rec.lastSpeak = now; speak('Ciemno. Włącz lampę lub obróć się w stronę światła.'); }
-				else if (luma > 215) { rec.lastSpeak = now; speak('Za jasno. Odsuń się od okna.'); }
-				else if (!sharpOk) { rec.lastSpeak = now; speak('Obraz jest rozmyty. Przytrzymaj telefon nieruchomo przez chwilę.'); }
-				else if (elapsed > 5000 && !frameOk) { rec.lastSpeak = now; speak('Przybliż telefon — zęby powinny wypełniać środek kadru.'); }
+				/* v0.6: podpowiedź tylko gdy lektor nic nie mówi i minęło 6 s — nigdy nie przerywamy polecenia scenariusza */
+				if (speechBusy || speechQ.length > 0) { return; }
+				if (now - rec.lastHint < 6000) { return; }
+				if (luma < 45) { rec.lastHint = now; speak('Jest ciemno. Włącz lampę lub obróć się w stronę światła.'); }
+				else if (luma > 215) { rec.lastHint = now; speak('Jest za jasno. Odsuń się od okna.'); }
+				else if (!sharpOk) { rec.lastHint = now; speak('Obraz jest rozmyty. Przytrzymaj telefon nieruchomo.'); }
+				else if (elapsed > 5000 && !frameOk) { rec.lastHint = now; speak('Przybliż telefon. Zęby powinny wypełniać środek kadru.'); }
 			}
 			function onRecStop() {
 				var msg = document.getElementById('dp-eng-rec-msg');
@@ -3039,14 +3173,14 @@ function dp_engine01_render() {
 				processVideo(blob, 'browser');
 			}
 			document.getElementById('dp-eng-rec-start').addEventListener('click', startRec);
-			document.getElementById('dp-eng-rec-stop').addEventListener('click', function () { stopCapture(); });
+			document.getElementById('dp-eng-rec-stop').addEventListener('click', function () { stopCapture('manual'); });
 			Array.prototype.forEach.call(document.querySelectorAll('#dp-eng input[type="file"][data-video-file]'), function (inp) {
 				inp.addEventListener('change', function () {
 					var f = inp.files && inp.files[0];
 					if (!f) { return; }
 					var src = inp.getAttribute('data-video-file') || 'upload';
 					if (src === 'native') {
-						speak('Nagraj 20 do 30 sekund. Trzymaj telefon dwadzieścia do trzydziestu centymetrów od ust i pokazuj to, co mówią wskazówki.');
+						speak('Nagraj spokojnie około trzydziestu do czterdziestu sekund. Trzymaj telefon około dwudziestu pięciu centymetrów od ust i pokazuj to, co mówią wskazówki.');
 					}
 					processVideo(f, src);
 					inp.value = '';
@@ -3231,6 +3365,7 @@ function dp_engine01_render() {
 				renderValidation();
 			}
 			document.getElementById('dp-eng-retake').addEventListener('click', function () {
+				speechStop();
 				if (state.media && state.media.url) { try { URL.revokeObjectURL(state.media.url); } catch (e) {} }
 				state.media = null;
 				state.selfChecks = [];
@@ -3411,7 +3546,9 @@ function dp_engine01_render() {
 				box.innerHTML = '';
 				cards.innerHTML = '';
 				notice.textContent = '';
-				sel.innerHTML = '';
+				var clinicOptsBox = document.getElementById('dp-eng-clinic-opts');
+				if (clinicOptsBox) { clinicOptsBox.innerHTML = ''; }
+				if (sel) { sel.value = ''; }
 				var t = data.triage || {};
 				if (t.red_flag) {
 					sortbar.hidden = true;
@@ -3441,17 +3578,14 @@ function dp_engine01_render() {
 				state.cabinets = (data.cabinets || []).slice();
 				state.triage = t;
 				sortbar.hidden = state.cabinets.length < 2;
-				notice.textContent = data.notice || '';
+				notice.textContent = cabNotice(data, state.sort);
 				renderCabs();
 				next.disabled = state.cabinets.length === 0;
 			}
 			function renderCabs() {
 				var wrap = document.getElementById('dp-eng-cabs');
-				var sel = document.getElementById('dp-eng-clinic');
-				var prev = sel.value;
 				var t = state.triage || {};
 				wrap.innerHTML = '';
-				sel.innerHTML = '';
 				/* v0.5: kolejność i dobór gabinetów ustala serwer (sort + re-query), tu tylko renderujemy */
 				var list = state.cabinets.slice();
 				list.forEach(function (c) {
@@ -3478,28 +3612,77 @@ function dp_engine01_render() {
 					glink.addEventListener('click', function (ev) { ev.stopPropagation(); });
 					card.appendChild(glink);
 					card.addEventListener('click', function () {
-						sel.value = String(c.id);
+						var hidden = document.getElementById('dp-eng-clinic');
+						if (hidden) { hidden.value = String(c.id); }
 						highlightSel();
+						markClinicOpts();
 					});
 					wrap.appendChild(card);
-					var opt = document.createElement('option');
-					opt.value = c.id;
-					opt.textContent = c.title + (c.address ? ' — ' + c.address : '');
-					sel.appendChild(opt);
 				});
-				if (prev) {
-					var found = false;
-					Array.prototype.forEach.call(sel.options, function (o) { if (o.value === String(prev)) { found = true; } });
-					if (found) { sel.value = String(prev); }
-				}
+				renderClinicOpts();
 				highlightSel();
 			}
+			/* v0.6: wybór gabinetu w kroku 4 na przyciskach-kartach (zamiast listy rozwijanej) */
+			function renderClinicOpts() {
+				var wrap = document.getElementById('dp-eng-clinic-opts');
+				var hidden = document.getElementById('dp-eng-clinic');
+				if (!wrap || !hidden) { return; }
+				var cur = String(hidden.value || '');
+				wrap.innerHTML = '';
+				state.cabinets.forEach(function (c) {
+					var btn = document.createElement('button');
+					btn.type = 'button';
+					btn.className = 'dp-clinic-opt';
+					btn.setAttribute('data-id', String(c.id));
+					btn.setAttribute('role', 'radio');
+					btn.setAttribute('aria-checked', cur === String(c.id) ? 'true' : 'false');
+					btn.appendChild(el('span', 'dp-clinic-opt-name', c.title));
+					var meta = [];
+					if (c.address) { meta.push(c.address); }
+					if (c.nfz) { meta.push('NFZ'); }
+					if (c.distance !== null && c.distance !== undefined) { meta.push('≈' + c.distance + ' km'); }
+					if (c.slot_days) { meta.push('termin w ciągu ' + c.slot_days + ' dni'); }
+					if (meta.length) { btn.appendChild(el('span', 'dp-clinic-opt-meta', meta.join(' · '))); }
+					btn.addEventListener('click', function () {
+						hidden.value = String(c.id);
+						markClinicOpts();
+						highlightSel();
+					});
+					wrap.appendChild(btn);
+				});
+				if (!hidden.value && state.cabinets.length) { hidden.value = String(state.cabinets[0].id); }
+				markClinicOpts();
+				highlightSel();
+			}
+			function markClinicOpts() {
+				var hidden = document.getElementById('dp-eng-clinic');
+				var cur = hidden ? String(hidden.value || '') : '';
+				Array.prototype.forEach.call(document.querySelectorAll('#dp-eng-clinic-opts .dp-clinic-opt'), function (b) {
+					var on = b.getAttribute('data-id') === cur;
+					b.className = on ? 'dp-clinic-opt is-active' : 'dp-clinic-opt';
+					b.setAttribute('aria-checked', on ? 'true' : 'false');
+				});
+			}
 			function highlightSel() {
-				var sel = document.getElementById('dp-eng-clinic');
-				var cur = sel ? String(sel.value) : '';
+				var hidden = document.getElementById('dp-eng-clinic');
+				var cur = hidden ? String(hidden.value || '') : '';
 				Array.prototype.forEach.call(document.querySelectorAll('#dp-eng-cabs .dp-eng-cab'), function (card) {
 					card.className = card.getAttribute('data-id') === cur ? 'dp-eng-cab is-sel' : 'dp-eng-cab';
 				});
+			}
+			/* v0.6: komunikat z liczbą gabinetów NFZ w mieście — czytelna odpowiedź „czy NFZ działa” */
+			function cabNotice(data, sort) {
+				var n = data.notice || '';
+				if (sort === 'nfz') {
+					var nfzTotal = (typeof data.nfz_total === 'number') ? data.nfz_total : null;
+					var total = (typeof data.total === 'number') ? data.total : null;
+					if (nfzTotal === 0) {
+						n = 'W tym mieście nie znaleziono gabinetów z umową NFZ' + (total ? ' (sprawdzono ' + total + ' placówek)' : '') + ' — pokazujemy gabinety rekomendowane.';
+					} else if (nfzTotal !== null) {
+						n = 'Gabinetów z umową NFZ w tym mieście: ' + nfzTotal + '.' + (n ? ' ' + n : '');
+					}
+				}
+				return n;
 			}
 			function refetchCabinets() {
 				var notice = document.getElementById('dp-eng-cabs-notice');
@@ -3512,9 +3695,9 @@ function dp_engine01_render() {
 						if (!j || !j.success || !j.data) { notice.textContent = 'Nie udało się odświeżyć listy gabinetów.'; return; }
 						state.cabinets = (j.data.cabinets || []).slice();
 						state.triage = j.data.triage || state.triage;
-						notice.textContent = j.data.notice || '';
+						notice.textContent = cabNotice(j.data, state.sort);
 						var sel = document.getElementById('dp-eng-clinic');
-						sel.value = '';
+						if (sel) { sel.value = ''; }
 						renderCabs();
 						document.getElementById('dp-eng-to-consent').disabled = state.cabinets.length === 0;
 						document.getElementById('dp-eng-sortbar').hidden = state.cabinets.length < 2;
@@ -3537,14 +3720,17 @@ function dp_engine01_render() {
 					refetchCabinets();
 				});
 			}
-			document.getElementById('dp-eng-clinic').addEventListener('change', highlightSel);
+			document.getElementById('dp-eng-clinic').addEventListener('change', function () { markClinicOpts(); highlightSel(); });
 
 			document.getElementById('dp-eng-to-consent').addEventListener('click', function () {
 				if (!state.result || !(state.cabinets || []).length) {
 					alert('Brak gabinetów do wyboru.');
 					return;
 				}
+				var hiddenClinic = document.getElementById('dp-eng-clinic');
+				if (hiddenClinic && !hiddenClinic.value) { hiddenClinic.value = String(state.cabinets[0].id); }
 				show(4);
+				renderClinicOpts();
 			});
 			document.getElementById('dp-eng-submit').addEventListener('click', function () {
 				var btn = this;
@@ -3562,6 +3748,11 @@ function dp_engine01_render() {
 				}
 				if (!state.media || !state.media.posterBlob) {
 					alert('Brak nagrania — wróć do kroku 2 i nagraj film.');
+					return;
+				}
+				var clinicVal = form.querySelector('[name="clinic"]') ? form.querySelector('[name="clinic"]').value : '';
+				if (!clinicVal) {
+					alert('Wybierz gabinet z listy (kliknij kartę gabinetu).');
 					return;
 				}
 				btn.disabled = true;
