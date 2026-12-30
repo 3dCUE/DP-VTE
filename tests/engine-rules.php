@@ -70,7 +70,7 @@ function ok( $cond, $label ) {
 }
 
 /* 0. Sanity: wersja */
-ok( '0.8' === DP_ENGINE01_VERSION, 'wersja 0.8' );
+ok( '0.8.1' === DP_ENGINE01_VERSION, 'wersja 0.8.1' );
 
 /* 1. Red flagi */
 $rf = dp_engine01_evaluate(
@@ -316,6 +316,16 @@ $res = dp_engine01_apply_sort( $uni_rows, 'price', null, null, 5 );
 ok( false !== strpos( $res['notice'], 'jednakowe' ), 'apply_sort price: komunikat przy jednakowych cenach' );
 $res = dp_engine01_apply_sort( array( $mk_cab( 1, false, null, null, 5, true ) ), 'price', null, null, 5 );
 ok( 0 === count( $res['rows'] ) && false !== strpos( $res['notice'], 'nie mają podanych cen' ), 'apply_sort price: brak cen => komunikat' );
+
+/* 10. v0.8.1: dedupe adresów z ukośnikiem (AGADENT 16A/A vs 16A./A) */
+ok( dp_engine01_address_key( array( 'address' => 'ul. Zawiszy 16A./A' ) ) === dp_engine01_address_key( array( 'address' => 'ul. Zawiszy 16A/A' ) ), 'address_key: 16A./A == 16A/A' );
+ok( 'zawiszy 16a/a' === dp_engine01_address_key( array( 'address' => 'ul. Zawiszy 16A./A, Warszawa' ) ), 'address_key: zapis z ukośnikiem' );
+$agadent_rows = array(
+	array( 'score' => 9, 'matched' => true, 'info' => array( 'id' => 31, 'title' => 'AGADENT', 'address' => 'ul. Zawiszy 16A/A' ) ),
+	array( 'score' => 8, 'matched' => true, 'info' => array( 'id' => 32, 'title' => 'AGADENT', 'address' => 'ul. Zawiszy 16A./A' ) ),
+);
+$ded2 = dp_engine01_dedupe_rows( $agadent_rows );
+ok( 1 === count( $ded2 ) && 31 === $ded2[0]['info']['id'], 'dedupe_rows: AGADENT 16A/A i 16A./A => 1 wpis' );
 
 echo 'Testy DP-ENGINE-01 (reguly PHP): pass=' . $pass . ' fail=' . $fail . "\n";
 exit( $fail > 0 ? 1 : 0 );

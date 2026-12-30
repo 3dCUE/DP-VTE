@@ -32,7 +32,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 if ( ! defined( 'DP_ENGINE01_VERSION' ) ) {
-	define( 'DP_ENGINE01_VERSION', '0.8' );
+	define( 'DP_ENGINE01_VERSION', '0.8.1' );
 }
 
 /* -------------------------------------------------------------------------
@@ -346,7 +346,11 @@ function dp_engine01_address_key( $info ) {
 	$a     = preg_replace( '/^(ul\.?|al\.?|os\.?|aleja|ulica|pl\.?|plac|rondo|skwer)\s+/u', '', $a );
 	$a     = preg_replace( '/\b(lok\.?|lokal|m\.)\s*[0-9a-z\/]+/u', ' ', $a );
 	$a     = preg_replace( '/[^a-z0-9\/]+/', ' ', $a );
-	return preg_replace( '/\s+/', ' ', trim( $a ) );
+	$a     = preg_replace( '/\s+/', ' ', trim( $a ) );
+	/* v0.8.1: spójny zapis ukośnika („16a./a” == „16a /a” == „16a/a”) */
+	$a     = str_replace( ' /', '/', $a );
+	$a     = str_replace( '/ ', '/', $a );
+	return $a;
 }
 
 /* v0.5/v0.7: klucz deduplikacji gabinetów — tytuł bazowy + znormalizowany adres */
@@ -2316,6 +2320,14 @@ function dp_engine01_render() {
 			<div id="dp-eng-final"></div>
 		</div>
 
+		<div class="dp-eng-gmodal" id="dp-eng-gmodal" hidden>
+			<div class="dp-eng-gmodal-box" role="dialog" aria-modal="true" aria-label="Opinie Google">
+				<div class="dp-eng-gmodal-head"><strong>Opinie Google</strong><button type="button" class="dp-eng-btn2" id="dp-eng-gmodal-close">Zamknij</button></div>
+				<iframe id="dp-eng-gmap" title="Opinie Google — mapa" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+				<p class="dp-eng-note">Mapa i opinie ładują się z Google dopiero po kliknięciu — DentPilot nie pobiera ani nie zapisuje ocen. <a id="dp-eng-gmap-open" href="https://www.google.com/maps" target="_blank" rel="noopener nofollow">Otwórz w Google Maps (nowa karta)</a></p>
+			</div>
+		</div>
+
 		<style>
 		html.dp-eng-lock, html.dp-eng-lock body{overflow:hidden!important}
 		.dp-eng-launch{text-align:center;margin:10px 0}
@@ -2429,6 +2441,12 @@ function dp_engine01_render() {
 		.dp-eng-badge.decl{background:#e0f2fe;color:#075985}
 		.dp-eng-glink{display:inline-flex;align-items:center;min-height:44px;padding:10px 14px;border:1px solid #cbd8e3;border-radius:10px;background:#eef4fa;color:#0f2a44;font-weight:600;font-size:14px;text-decoration:none;margin:4px 0}
 		.dp-eng-glink:hover{background:#e2ecf5}
+		.dp-eng-gmodal{position:fixed;inset:0;z-index:100000;background:rgba(15,42,68,.65);display:flex;align-items:center;justify-content:center;padding:12px}
+		.dp-eng-gmodal[hidden]{display:none!important}
+		.dp-eng-gmodal-box{background:#fff;border-radius:14px;width:100%;max-width:760px;max-height:88vh;display:flex;flex-direction:column;overflow:hidden}
+		.dp-eng-gmodal-head{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid #e2e8f0}
+		.dp-eng-gmodal iframe{width:100%;flex:1;min-height:420px;border:0}
+		.dp-eng-gmodal p{padding:8px 14px;margin:0}
 		@media(min-width:700px){.dp-eng-grid{grid-template-columns:1fr 1fr}.dp-eng-rec-actions{flex-direction:row;flex-wrap:wrap;align-items:center}}
 		@media(max-width:699px){.dp-eng-body{padding:10px 10px 30px}}
 
@@ -2498,8 +2516,18 @@ function dp_engine01_render() {
 			/* DP-QC-END */
 
 			/* DP-GUIDE-START */
-			/* v0.8 (E3-G): czysta ocena kadru z markerów twarzy (MediaPipe Face Mesh 478 pkt) + metryk zębów.
-			   landmarks: tablica {x,y} (0..1) lub null; stats: { luma, toothRatio }; zwraca { state, msg, ok }. */
+			/* v0.8.1 (E3-G): czysta ocena kadru z markerów twarzy (MediaPipe Face Mesh 478 pkt) + metryk zębów.
+			   landmarks: tablica {x,y} (0..1) lub null; stats: { luma, toothRatio, toothAll, toothCx, toothCy }; zwraca { state, msg, ok }. */
+			function dpGuideMoveMsg(dx, dy) {
+				var h = '';
+				var v = '';
+				if (dx < -0.12) { h = 'w lewo'; } else if (dx > 0.12) { h = 'w prawo'; }
+				if (dy < -0.12) { v = 'w górę'; } else if (dy > 0.12) { v = 'w dół'; }
+				if (h && v) { return 'Przesuń telefon ' + h + ' i ' + v + '.'; }
+				if (h) { return 'Przesuń telefon ' + h + '.'; }
+				if (v) { return 'Przesuń telefon ' + v + '.'; }
+				return '';
+			}
 			function dpGuideEval(landmarks, stats, elapsedMs) {
 				var st = stats || {};
 				var el = (typeof elapsedMs === 'number') ? elapsedMs : 0;
@@ -2509,11 +2537,23 @@ function dp_engine01_render() {
 					if (typeof st.luma === 'number' && st.luma < 45) {
 						return { state: 'dark', msg: 'Jest ciemno. Włącz lampę lub obróć się w stronę światła.', ok: false };
 					}
-					if (hasTeeth) {
-						return { state: 'ok_close', msg: 'Dobrze — trzymaj tak.', ok: true };
+					var tAll = (typeof st.toothAll === 'number') ? st.toothAll : (typeof st.toothRatio === 'number' ? st.toothRatio : 0);
+					/* v0.8.1: zęby widoczne w kadrze (także poza środkiem) — kieruj na ich środek ciężkości */
+					if (tAll >= 0.03) {
+						var tcx = (typeof st.toothCx === 'number') ? st.toothCx : 0.5;
+						var tcy = (typeof st.toothCy === 'number') ? st.toothCy : 0.5;
+						var dirMsg = dpGuideMoveMsg(tcx - 0.5, tcy - 0.5);
+						if (dirMsg !== '') {
+							return { state: 'move', msg: dirMsg, ok: false };
+						}
+						if (hasTeeth) {
+							return { state: 'ok_close', msg: 'Dobrze — trzymaj tak.', ok: true };
+						}
+						return { state: 'closer', msg: 'Przybliż trochę telefon do ust.', ok: false };
 					}
-					if (el > 6000) {
-						return { state: 'no_face', msg: 'Nie widzę zębów w kadrze. Przesuń telefon tak, aby usta były w środku.', ok: false };
+					/* v0.8.1: brak twarzy — naprzemiennie: obiektyw w górnym rogu / odległość */
+					if (el > 4000 && (Math.floor(el / 5000) % 2 === 1)) {
+						return { state: 'no_face', msg: 'Kamera jest w górnym rogu telefonu — skieruj tym rogiem na usta, a nie środkiem telefonu.', ok: false };
 					}
 					return { state: 'no_face', msg: 'Skieruj telefon na usta, około czterdziestu centymetrów od twarzy.', ok: false };
 				}
@@ -2904,22 +2944,30 @@ function dp_engine01_render() {
 				try { ctx.drawImage(live, 0, 0, 64, 36); } catch (e) { return null; }
 				var d;
 				try { d = ctx.getImageData(0, 0, 64, 36).data; } catch (e) { return null; }
-				var n = 64 * 36, sum = 0, cTooth = 0, cCount = 0;
+				var n = 64 * 36, sum = 0, cTooth = 0, cCount = 0, allTooth = 0, sx = 0, sy = 0;
 				for (var i = 0, p = 0; i < n; i++, p += 4) {
 					var r = d[p], g = d[p + 1], b = d[p + 2];
 					var l = 0.299 * r + 0.587 * g + 0.114 * b;
 					sum += l;
 					var xi = i % 64, yi = Math.floor(i / 64);
+					var mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+					var sat = mx ? (mx - mn) / mx : 0;
+					var isTooth = (l > 140 && sat < 0.28);
+					if (isTooth) { allTooth++; sx += xi; sy += yi; }
 					if (xi >= 12 && xi < 52 && yi >= 7 && yi < 29) {
 						cCount++;
-						var mx = Math.max(r, g, b), mn = Math.min(r, g, b);
-						var sat = mx ? (mx - mn) / mx : 0;
-						if (l > 140 && sat < 0.28) { cTooth++; }
+						if (isTooth) { cTooth++; }
 					}
 				}
-				return { luma: sum / n, toothRatio: cCount ? cTooth / cCount : 0 };
+				return {
+					luma: sum / n,
+					toothRatio: cCount ? cTooth / cCount : 0,
+					toothAll: allTooth / n,
+					toothCx: allTooth ? (sx / allTooth) / 64 : 0.5,
+					toothCy: allTooth ? (sy / allTooth) / 36 : 0.5
+				};
 			}
-			function faceGuideTick(now) {
+			function faceGuideTick(now, elapsedMs) {
 				if (fg.state !== 'ready' || !fg.landmarker) { return null; }
 				var live = document.getElementById('dp-eng-live');
 				if (!live || !live.videoWidth) { return null; }
@@ -2934,7 +2982,8 @@ function dp_engine01_render() {
 					}
 				} catch (e) { lms = null; }
 				var stats = guideStats(live);
-				fg.lastEval = dpGuideEval(lms, stats || {}, rec.capturing ? (Date.now() - rec.startAt) : 0);
+				var elapsed = (typeof elapsedMs === 'number') ? elapsedMs : (rec.capturing ? (Date.now() - rec.startAt) : 0);
+				fg.lastEval = dpGuideEval(lms, stats || {}, elapsed);
 				return fg.lastEval;
 			}
 			/* v0.8: faza „Ustawienie kadru” — prowadzimy głosem; po ~1,2 s stabilnego OK start nagrywania */
@@ -2943,7 +2992,7 @@ function dp_engine01_render() {
 				var now = Date.now();
 				var t0 = startedAt || now;
 				var elapsed = now - t0;
-				var ev = (fg.state === 'ready') ? faceGuideTick(now) : null;
+				var ev = (fg.state === 'ready') ? faceGuideTick(now, elapsed) : null;
 				if (ev) {
 					showCue(ev.msg);
 					if (ev.ok) {
@@ -3074,8 +3123,18 @@ function dp_engine01_render() {
 			}
 			document.getElementById('dp-eng-close').addEventListener('click', closeOverlay);
 			document.addEventListener('keydown', function (e) {
-				if (e.key === 'Escape' && !root.hidden) { closeOverlay(); }
+				if (e.key !== 'Escape' || root.hidden) { return; }
+				var gm = document.getElementById('dp-eng-gmodal');
+				if (gm && !gm.hidden) { closeGoogle(); return; }
+				closeOverlay();
 			});
+			/* v0.8.1: modal opinii Google — zamykanie przyciskiem, tłem i Esc */
+			var gmodal = document.getElementById('dp-eng-gmodal');
+			if (gmodal) {
+				gmodal.addEventListener('click', function (ev) { if (ev.target === gmodal) { closeGoogle(); } });
+			}
+			var gclose = document.getElementById('dp-eng-gmodal-close');
+			if (gclose) { gclose.addEventListener('click', closeGoogle); }
 			window.addEventListener('popstate', function () {
 				if (!root.hidden && location.hash !== '#badanie') { closeOverlay(); }
 			});
@@ -3359,7 +3418,7 @@ function dp_engine01_render() {
 					msg.textContent = '';
 					/* v0.8: ładujemy asystenta kadru równolegle z zapowiedzią; po zapowiedzi faza „Ustawienie kadru” */
 					loadFaceGuide();
-					speak('Za chwilę zaczniemy nagrywanie. Kamera jest z tyłu telefonu, po przeciwnej stronie niż ekran. Skieruj tyłem telefonu na usta, około dwudziestu pięciu centymetrów od twarzy. Uwaga: lampa świeci jasno i może podrażnić oczy — możesz je przymknąć na czas nagrywania.', function () {
+					speak('Za chwilę zaczniemy nagrywanie. Kamera jest z tyłu telefonu, w górnym rogu, po przeciwnej stronie niż ekran. Skieruj tym górnym rogiem na usta, około trzydziestu do czterdziestu centymetrów od twarzy. Uwaga: lampa świeci jasno i może podrażnić oczy — możesz je przymknąć na czas nagrywania.', function () {
 						if (!rec.stream) { return; }
 						rec.timers.push(setTimeout(function () { preRoll(0); }, 700));
 					});
@@ -3937,6 +3996,22 @@ function dp_engine01_render() {
 				updateMoreBtn();
 				next.disabled = state.cabinets.length === 0;
 			}
+			/* v0.8.1: opinie Google w popupie (iframe ładowany dopiero po kliknięciu) — nie tracimy strony */
+			function openGoogle(c) {
+				var q = (String(c.title || '') + ' ' + String(c.address || '')).trim();
+				var fr = document.getElementById('dp-eng-gmap');
+				var ext = document.getElementById('dp-eng-gmap-open');
+				if (fr) { fr.src = 'https://www.google.com/maps?q=' + encodeURIComponent(q) + '&output=embed&hl=pl&z=16'; }
+				if (ext) { ext.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q); }
+				var m = document.getElementById('dp-eng-gmodal');
+				if (m) { m.hidden = false; }
+			}
+			function closeGoogle() {
+				var m = document.getElementById('dp-eng-gmodal');
+				if (m) { m.hidden = true; }
+				var fr = document.getElementById('dp-eng-gmap');
+				if (fr) { fr.src = 'about:blank'; }
+			}
 			function renderCabs() {
 				var wrap = document.getElementById('dp-eng-cabs');
 				var t = state.triage || {};
@@ -3966,7 +4041,12 @@ function dp_engine01_render() {
 					glink.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent((String(c.title || '') + ' ' + String(c.address || '')).trim());
 					glink.target = '_blank';
 					glink.rel = 'noopener nofollow';
-					glink.addEventListener('click', function (ev) { ev.stopPropagation(); });
+					glink.addEventListener('click', function (ev) {
+						ev.stopPropagation();
+						if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) { return; }
+						ev.preventDefault();
+						openGoogle(c);
+					});
 					card.appendChild(glink);
 					card.addEventListener('click', function () {
 						var hidden = document.getElementById('dp-eng-clinic');

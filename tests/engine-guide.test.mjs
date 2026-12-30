@@ -51,14 +51,33 @@ assert.equal(r.ok, true);
 r = dpGuideEval(mesh({ 61: [0.475, 0.55], 291: [0.525, 0.55], 13: [0.50, 0.53], 14: [0.50, 0.57] }), { luma: 120 }, 0);
 assert.equal(r.state, 'closer');
 
-// 7. Brak markerów (za blisko / brak twarzy): ciemno → dark; zęby w kadrze → ok_close; bez zębów → no_face
+// 7. Brak markerów (za blisko / brak twarzy): ciemno → dark; zęby w kadrze → ok_close; bez zębów → no_face (naprzemienne komunikaty)
 r = dpGuideEval(null, { luma: 20, toothRatio: 0.2 }, 0);
 assert.equal(r.state, 'dark');
 r = dpGuideEval(null, { luma: 120, toothRatio: 0.2 }, 7000);
 assert.equal(r.state, 'ok_close');
 r = dpGuideEval(null, { luma: 120, toothRatio: 0.02 }, 1000);
 assert.equal(r.state, 'no_face');
-r = dpGuideEval(null, { luma: 120, toothRatio: 0.02 }, 9000);
-assert.ok(r.msg.indexOf('Nie widzę zębów') > -1);
+assert.ok(r.msg.indexOf('Skieruj telefon na usta') > -1);
+r = dpGuideEval(null, { luma: 120, toothRatio: 0.02 }, 6000);
+assert.equal(r.state, 'no_face');
+assert.ok(r.msg.indexOf('górnym rogu') > -1);
+
+// 8. v0.8.1: zęby widoczne poza środkiem kadru (brak markerów twarzy) → kierunek wg środka ciężkości
+r = dpGuideEval(null, { luma: 120, toothAll: 0.15, toothRatio: 0.0, toothCx: 0.85, toothCy: 0.5 }, 0);
+assert.equal(r.state, 'move');
+assert.ok(r.msg.indexOf('w prawo') > -1);
+r = dpGuideEval(null, { luma: 120, toothAll: 0.15, toothRatio: 0.0, toothCx: 0.15, toothCy: 0.5 }, 0);
+assert.ok(r.msg.indexOf('w lewo') > -1);
+r = dpGuideEval(null, { luma: 120, toothAll: 0.15, toothRatio: 0.0, toothCx: 0.5, toothCy: 0.85 }, 0);
+assert.ok(r.msg.indexOf('w dół') > -1);
+r = dpGuideEval(null, { luma: 120, toothAll: 0.15, toothRatio: 0.0, toothCx: 0.5, toothCy: 0.15 }, 0);
+assert.ok(r.msg.indexOf('w górę') > -1);
+r = dpGuideEval(null, { luma: 120, toothAll: 0.15, toothRatio: 0.0, toothCx: 0.85, toothCy: 0.85 }, 0);
+assert.ok(r.msg.indexOf('w prawo') > -1 && r.msg.indexOf('w dół') > -1);
+r = dpGuideEval(null, { luma: 120, toothAll: 0.2, toothRatio: 0.2, toothCx: 0.5, toothCy: 0.5 }, 0);
+assert.equal(r.state, 'ok_close');
+r = dpGuideEval(null, { luma: 120, toothAll: 0.2, toothRatio: 0.02, toothCx: 0.5, toothCy: 0.5 }, 0);
+assert.equal(r.state, 'closer');
 
 console.log('Testy E3-G (asystent kadru: dpGuideEval) przeszły pomyślnie.');

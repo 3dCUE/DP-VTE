@@ -7,6 +7,11 @@
 - Model: **MediaPipe Face Landmarker** (478 punktów twarzy) z `@mediapipe/tasks-vision` (Apache‑2.0). Pliki **self‑hostowane** (zero CDN, zero kosztów).
 - **Fallback:** brak WASM / brak plików modelu / wolne łącze → asystent się nie uruchamia, zostają dotychczasowe podpowiedzi (jasność/ostrość/udział zębów w środku kadru) i nagrywanie działa jak w v0.7.2.
 
+## v0.8.1 — poprawki po teście live
+- **Obiektyw w górnym rogu:** zapowiedź i podpowiedzi mówią wprost: „Kamera jest z tyłu telefonu, w górnym rogu… Skieruj tym górnym rogiem na usta, a nie środkiem telefonu” (naprzemiennie z „…około 40 cm od twarzy”) — bo intuicyjne celowanie środkiem telefonu trafiało w brodę.
+- **Kierowanie bez markerów twarzy:** `guideStats()` liczy teraz także **pełny kadr**: `toothAll` (udział jasnych/niskonasyconych pikseli w całym kadrze) oraz środek ciężkości `toothCx/toothCy`. Gdy markery nie widzą twarzy, ale zęby są w kadrze → `dpGuideMoveMsg()` mówi „Przesuń telefon w prawo/lewo/w górę/w dół” (możliwe łączenie), a gdy są blisko środka → `ok_close` / „Przybliż trochę telefon do ust”.
+- Testy: `tests/engine-guide.test.mjs` — dodane przypadki pełnego kadru (7 nowych asercji); ponadto w Address key: `dp_engine01_address_key()` normalizuje ukośnik (`16A./A` == `16A/A`).
+
 ## Przebieg (krok 2 – nagranie)
 1. Po starcie tylnej kamery i zapowiedzi lektora uruchamia się faza **„Ustawienie kadru”** (`preRoll`, do ~15 s): co ~0,42 s pobierane są landmarki twarzy i metryki zębów → `dpGuideEval()`.
 2. Komunikaty (głos z kolejki mowy + napis na ekranie, wibracja przy OK):
