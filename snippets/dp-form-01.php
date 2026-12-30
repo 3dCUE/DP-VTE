@@ -222,7 +222,12 @@ if ( ! function_exists( 'dp_form01_get_prices' ) ) {
 					}
 					$min = ( isset( $row['min'] ) && $row['min'] !== null && $row['min'] !== '' ) ? max( 0, (int) $row['min'] ) : '';
 					$max = ( isset( $row['max'] ) && $row['max'] !== null && $row['max'] !== '' ) ? max( 0, (int) $row['max'] ) : '';
-					$rows[ $key ] = array( 'min' => $min, 'max' => $max );
+					/* E4.5: rabat DentPilot per zabieg (0/3/5/10%) */
+					$disc = isset( $row['discount'] ) ? (int) $row['discount'] : 0;
+					if ( ! in_array( $disc, array( 0, 3, 5, 10 ), true ) ) {
+						$disc = 0;
+					}
+					$rows[ $key ] = array( 'min' => $min, 'max' => $max, 'discount' => $disc );
 				}
 			}
 		}
@@ -232,7 +237,7 @@ if ( ! function_exists( 'dp_form01_get_prices' ) ) {
 			}
 			$val = dp_form01_extract( $post->post_content, array( 'Cena ' . $key . ' od' ) );
 			$min = ( is_numeric( $val ) && (int) $val > 0 ) ? (int) $val : '';
-			$rows[ $key ] = array( 'min' => $min, 'max' => '' );
+			$rows[ $key ] = array( 'min' => $min, 'max' => '', 'discount' => 0 );
 		}
 		return $rows;
 	}
@@ -492,15 +497,23 @@ if ( ! function_exists( 'dp_form01_render' ) ) {
 		$out .= '</select>';
 
 		$out .= '<h4>Widełki cenowe (opcjonalnie, PLN)</h4>';
+		$out .= '<p class="dp-form01-hint">Rabat DentPilot: wybierz rabat dla pacjentów DentPilot przy każdym zabiegu (dotyczy gabinetów w programie partnerskim — aktywacja po stronie DentPilot).</p>';
 		$out .= '<div class="dp-form01-prices">';
 		$pi = 0;
 		foreach ( $catalog as $key => $label ) {
-			$row = isset( $prices[ $key ] ) ? $prices[ $key ] : array( 'min' => '', 'max' => '' );
+			$row  = isset( $prices[ $key ] ) ? $prices[ $key ] : array( 'min' => '', 'max' => '', 'discount' => 0 );
+			$disc = isset( $row['discount'] ) ? (int) $row['discount'] : 0;
 			$out .= '<div class="dp-form01-price-row">';
 			$out .= '<span>' . esc_html( $label ) . '</span>';
 			$out .= '<input type="hidden" name="dp_prices[' . $pi . '][service]" value="' . esc_attr( $key ) . '">';
 			$out .= '<input type="number" min="0" step="1" name="dp_prices[' . $pi . '][min]" value="' . esc_attr( (string) $row['min'] ) . '" placeholder="od (zł)">';
 			$out .= '<input type="number" min="0" step="1" name="dp_prices[' . $pi . '][max]" value="' . esc_attr( (string) $row['max'] ) . '" placeholder="do (zł)">';
+			/* E4.5: rabat DentPilot per zabieg — 4 opcje: bez / 3 / 5 / 10% */
+			$out .= '<select name="dp_prices[' . $pi . '][discount]" aria-label="' . esc_attr( 'Rabat DentPilot: ' . $label ) . '">';
+			foreach ( array( 0 => 'bez rabatu', 3 => 'rabat 3%', 5 => 'rabat 5%', 10 => 'rabat 10%' ) as $dv => $dl ) {
+				$out .= '<option value="' . esc_attr( (string) $dv ) . '"' . selected( $disc, $dv, false ) . '>' . esc_html( $dl ) . '</option>';
+			}
+			$out .= '</select>';
 			$out .= '</div>';
 			$pi++;
 		}

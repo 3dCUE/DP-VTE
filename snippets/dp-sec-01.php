@@ -255,10 +255,16 @@ function dp_register_manage_security_hooks() {
 				if ( $min_p !== null && $max_p !== null && $max_p < $min_p ) {
 					$max_p = $min_p;
 				}
+				/* E4.5: rabat DentPilot per zabieg — tylko 0/3/5/10% */
+				$disc_p = isset( $row['discount'] ) ? (int) $row['discount'] : 0;
+				if ( ! in_array( $disc_p, array( 0, 3, 5, 10 ), true ) ) {
+					$disc_p = 0;
+				}
 				$prices_out[] = array(
-					'service' => $service,
-					'min'     => $min_p,
-					'max'     => $max_p,
+					'service'  => $service,
+					'min'      => $min_p,
+					'max'      => $max_p,
+					'discount' => $disc_p,
 				);
 			}
 			$changes_meta['cennik_widelki'] = wp_json_encode( $prices_out, JSON_UNESCAPED_UNICODE );

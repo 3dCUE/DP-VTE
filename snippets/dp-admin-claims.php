@@ -10,11 +10,33 @@ if ( ! defined( 'ABSPATH' ) ) {
 add_filter( 'manage_placowka_posts_columns', 'dp_admin_claims_columns' );
 function dp_admin_claims_columns( $columns ) {
 	$columns['dp_claim_status'] = 'Zgłoszenie przejęcia';
+	/* E4.5: program partnerski — podgląd i przełącznik aktywacji */
+	$columns['dp_partner'] = 'Program partnerski';
 	return $columns;
 }
 
 add_action( 'manage_placowka_posts_custom_column', 'dp_admin_claims_column_content', 10, 2 );
 function dp_admin_claims_column_content( $column, $post_id ) {
+	if ( $column === 'dp_partner' ) {
+		$is_partner = (string) get_post_meta( $post_id, 'dp_partner', true ) === '1';
+		$label      = $is_partner ? 'Partner: TAK' : 'Partner: nie';
+		$color      = $is_partner ? '#1e8e3e' : '#787c82';
+		echo '<span style="color:' . esc_attr( $color ) . ';font-weight:600;">' . esc_html( $label ) . '</span>';
+		if ( current_user_can( 'edit_post', $post_id ) ) {
+			$toggle_url = wp_nonce_url(
+				add_query_arg(
+					array(
+						'action'  => 'dp_partner_toggle',
+						'post_id' => $post_id,
+					),
+					admin_url( 'edit.php?post_type=placowka' )
+				),
+				'dp_partner_toggle_' . $post_id
+			);
+			echo '<br><small><a href="' . esc_url( $toggle_url ) . '">' . ( $is_partner ? 'wyłącz program' : 'włącz program' ) . '</a></small>';
+		}
+		return;
+	}
 	if ( $column !== 'dp_claim_status' ) {
 		return;
 	}
@@ -76,6 +98,44 @@ function dp_admin_claims_column_content( $column, $post_id ) {
 		echo '</span>';
 	}
 }
+add_action( 'admin_init', 'dp_admin_claims_handle_partner_toggle' );
+function dp_admin_claims_handle_partner_toggle() {
+	if ( ! is_admin() ) {
+		return;
+	}
+	$action = isset( $_GET['action'] ) ? sanitize_key( wp_unslash( $_GET['action'] ) ) : '';
+	if ( $action !== 'dp_partner_toggle' ) {
+		return;
+	}
+	$post_id = isset( $_GET['post_id'] ) ? absint( $_GET['post_id'] ) : 0;
+	if ( ! $post_id ) {
+		wp_die( 'Nieprawidłowe parametry akcji.', 400 );
+	}
+	check_admin_referer( 'dp_partner_toggle_' . $post_id );
+	if ( ! current_user_can( 'edit_post', $post_id ) ) {
+		wp_die( 'Brak uprawnień do edycji tej placówki.', 403 );
+	}
+	$post = get_post( $post_id );
+	if ( ! $post || $post->post_type !== 'placowka' ) {
+		wp_die( 'Nie znaleziono placówki.', 404 );
+	}
+	$now = (string) get_post_meta( $post_id, 'dp_partner', true ) === '1' ? '0' : '1';
+	update_post_meta( $post_id, 'dp_partner', $now );
+	$notice_key = 'dp_admin_claim_notice_' . get_current_user_id();
+	set_transient(
+		$notice_key,
+		array(
+			'type' => $now === '1' ? 'updated' : 'warning',
+			'msg'  => $now === '1'
+				? 'Placówka #' . $post_id . ' została włączona do programu partnerskiego (rabaty z cennika gabinetu są aktywne).'
+				: 'Placówka #' . $post_id . ' została wyłączona z programu partnerskiego (rabaty nie są pokazywane).',
+		),
+		60
+	);
+	wp_safe_redirect( admin_url( 'edit.php?post_type=placowka' ) );
+	exit;
+}
+
 add_action( 'admin_init', 'dp_admin_claims_handle_action' );
 function dp_admin_claims_handle_action() {
 	if ( ! is_admin() ) {
