@@ -1,11 +1,13 @@
 <?php
 /**
- * DP-LIST-01: Lista gabinetów i nowoczesny panel filtrów (v7.5 - fallback lokalizacji + empty state)
+ * DP-LIST-01: Lista gabinetów i nowoczesny panel filtrów (v7.6 - wizytówki: zweryfikowana/partner/rabat, ceny z cennik_widelki)
  * Zmiany v7: flagi godzin (HH:MM + H.MM), data-niedziela, NFZ z post_content dla nieprzejętych,
  * poprawione parsowanie cen (Cena <klucz> od), pomijanie nieznanych specjalizacji.
  * v7.1: dp_list_parse_spec_list (odporność na puste/śmieciowe meta SCF specjalizacje).
  * v7.2: funkcja główna przemianowana na dp_render_gabinetow_v7 + guard function_exists
  *       (zapobiega "Cannot redeclare" przy starym snippecie DP-LIST-01 v6).
+ * v7.6: badge'y „Wizytówka zweryfikowana”, „Program partnerski”, „−X% rabat DentPilot” (dp_partner + cennik_widelki),
+ *       ceny z cennik_widelki po przejęciu wizytówki, telefon z meta `telefon`.
  * Status docelowy: ACTIVE
  */
 if ( ! defined( 'ABSPATH' ) ) {
@@ -85,6 +87,50 @@ if ( ! function_exists( 'dp_list_parse_spec_list' ) ) {
 		return $out;
 	}
 }
+if ( ! function_exists( 'dp_list_parse_widelki' ) ) {
+	/**
+	 * v7.6: parsuje `cennik_widelki` (JSON: service,min,max,discount) -> kanoniczne klucze usług.
+	 * Zwraca array key => array( 'min' => int|null, 'max' => int|null, 'discount' => int ).
+	 */
+	function dp_list_parse_widelki( $raw ) {
+		$out = array();
+		$decoded = is_string( $raw ) && $raw !== '' ? json_decode( $raw, true ) : ( is_array( $raw ) ? $raw : null );
+		if ( ! is_array( $decoded ) ) {
+			return $out;
+		}
+		$aliases = array(
+			'zachowawczy'             => 'zachowawcza',
+			'stomatologia_ogolna'     => 'zachowawcza',
+			'konsultacja'             => 'zachowawcza',
+			'endodoncja_mikroskopowa' => 'endodoncja',
+			'ortodoncja_nakladkowa'   => 'ortodoncja',
+			'estetyka_licowki'        => 'estetyczna',
+			'wybielanie'              => 'estetyczna',
+		);
+		foreach ( $decoded as $row ) {
+			if ( ! is_array( $row ) || empty( $row['service'] ) ) {
+				continue;
+			}
+			$key = sanitize_key( (string) $row['service'] );
+			if ( isset( $aliases[ $key ] ) ) {
+				$key = $aliases[ $key ];
+			}
+			if ( $key === '' ) {
+				continue;
+			}
+			$min  = ( isset( $row['min'] ) && $row['min'] !== '' && $row['min'] !== null ) ? max( 0, (int) $row['min'] ) : null;
+			$max  = ( isset( $row['max'] ) && $row['max'] !== '' && $row['max'] !== null ) ? max( 0, (int) $row['max'] ) : null;
+			$disc = isset( $row['discount'] ) ? (int) $row['discount'] : 0;
+			if ( ! in_array( $disc, array( 0, 3, 5, 10 ), true ) ) {
+				$disc = 0;
+			}
+			$out[ $key ] = array( 'min' => $min, 'max' => $max, 'discount' => $disc );
+		}
+		return $out;
+	}
+}
+
+
 
 if ( ! function_exists( 'dp_list_infer_hours_flags' ) ) {
 	function dp_list_infer_hours_flags( $hours_text ) {
@@ -330,7 +376,10 @@ function dp_render_gabinetow_v7( $atts ) {
 				$godziny = dp_list_extract_content_field( $content, array( 'Godziny', 'Godziny otwarcia' ) );
 			}
 			$clean_hours = dp_format_bulletproof_hours( $godziny );
-			$telefon = dp_list_extract_content_field( $content, array( 'Telefon', 'Tel' ) );
+			$telefon = trim( (string) get_post_meta( $pid, 'telefon', true ) );
+			if ( $telefon === '' ) {
+				$telefon = dp_list_extract_content_field( $content, array( 'Telefon', 'Tel' ) );
+			}
 			$email   = dp_list_extract_content_field( $content, array( 'Email', 'E-mail' ) );
 			$strona  = dp_list_extract_content_field( $content, array( 'Strona', 'WWW', 'Website' ) );
 
@@ -351,14 +400,39 @@ function dp_render_gabinetow_v7( $atts ) {
 			$nfz_val = strtolower( trim( (string) $raw_nfz ) );
 			$is_nfz  = ( $nfz_val === '1' || $nfz_val === 'true' || $nfz_val === 'tak' || $nfz_val === 'yes' || $nfz_val === 't' ) ? '1' : '0';
 
+			/* v7.6 (E4.5): program partnerski + rabat DentPilot z cennik_widelki */
+			$is_partner  = (string) get_post_meta( $pid, 'dp_partner', true ) === '1';
+			$widelki     = dp_list_parse_widelki( get_post_meta( $pid, 'cennik_widelki', true ) );
+			$widelki_use = ( $owner_email !== '' ) ? $widelki : array();
+			$card_disc   = 0;
+			$card_discs  = array();
+			if ( $is_partner ) {
+				foreach ( $widelki as $wkey => $wrow ) {
+					if ( ! empty( $wrow['discount'] ) ) {
+						$card_discs[ $wkey ] = (int) $wrow['discount'];
+						if ( (int) $wrow['discount'] > $card_disc ) {
+							$card_disc = (int) $wrow['discount'];
+						}
+					}
+				}
+			}
+
 			$lat = floatval( get_post_meta( $pid, 'szerokosc_geo', true ) );
 			$lon = floatval( get_post_meta( $pid, 'dlugosc_geo', true ) );
 
-			// Ceny: meta cena_<klucz> lub post_content "Cena <klucz> od" (+ zgodność wstecz)
-			$prices_data = array();
-			$zach_keys   = array( 'zachowawcza', 'zachowawczy', 'stomatologia_ogolna' );
+			// Ceny: po przejęciu wizytówki cennik_widelki (min) → meta cena_<klucz> → post_content "Cena <klucz> od" (+ zgodność wstecz)
+			$prices_data  = array();
+			$zach_keys    = array( 'zachowawcza', 'zachowawczy', 'stomatologia_ogolna' );
+			$w_aliases    = array( 'zachowawczy' => 'zachowawcza', 'stomatologia_ogolna' => 'zachowawcza', 'konsultacja' => 'zachowawcza', 'endodoncja_mikroskopowa' => 'endodoncja', 'ortodoncja_nakladkowa' => 'ortodoncja', 'estetyka_licowki' => 'estetyczna', 'wybielanie' => 'estetyczna' );
 			foreach ( $services_map as $sk => $sinfo ) {
-				$p = floatval( get_post_meta( $pid, 'cena_' . $sk, true ) );
+				$p  = 0;
+				$wk = isset( $w_aliases[ $sk ] ) ? $w_aliases[ $sk ] : $sk;
+				if ( isset( $widelki_use[ $wk ] ) && ! empty( $widelki_use[ $wk ]['min'] ) ) {
+					$p = floatval( $widelki_use[ $wk ]['min'] );
+				}
+				if ( $p <= 0 ) {
+					$p = floatval( get_post_meta( $pid, 'cena_' . $sk, true ) );
+				}
 				if ( $p <= 0 ) {
 					$labels = array(
 						'Cena ' . $sk . ' od',
@@ -450,11 +524,25 @@ function dp_render_gabinetow_v7( $atts ) {
 			}
 			$data_attrs .= ' data-f247="' . esc_attr( $f247 ) . '" data-weekend="' . esc_attr( $weekend ) . '" data-niedziela="' . esc_attr( $niedziela ) . '" data-do16="' . esc_attr( $do16 ) . '" data-do18="' . esc_attr( $do18 ) . '" data-do20="' . esc_attr( $do20 ) . '" data-do22="' . esc_attr( $do22 ) . '" data-nfz="' . esc_attr( $is_nfz ) . '"';
 
+			$card_badges = '';
+			if ( $is_nfz === '1' ) {
+				$card_badges .= '<span style="background:#dcfce7; color:#166534; font-size:11px; font-weight:700; padding:3px 6px; border-radius:4px; white-space:nowrap;">Umowa z NFZ</span>';
+			}
+			if ( $owner_email !== '' ) {
+				$card_badges .= '<span style="background:#e0f2fe; color:#075985; font-size:11px; font-weight:700; padding:3px 6px; border-radius:4px; white-space:nowrap;">Wizytówka zweryfikowana</span>';
+			}
+			if ( $is_partner ) {
+				$card_badges .= '<span style="background:#ede9fe; color:#5b21b6; font-size:11px; font-weight:700; padding:3px 6px; border-radius:4px; white-space:nowrap;">Program partnerski</span>';
+			}
+			if ( $is_partner && $card_disc > 0 ) {
+				$card_badges .= '<span style="background:#fef3c7; color:#92400e; font-size:11px; font-weight:700; padding:3px 6px; border-radius:4px; white-space:nowrap;">&minus;' . (int) $card_disc . '% rabat DentPilot</span>';
+			}
+
 			$html .= '<div class="dp-item" ' . $data_attrs . '>';
 			$html .= '<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">';
 			$html .= '<h3 style="margin:0;">' . esc_html( $title ) . '</h3>';
-			if ( $is_nfz === '1' ) {
-				$html .= '<span style="background:#dcfce7; color:#166534; font-size:11px; font-weight:700; padding:3px 6px; border-radius:4px; white-space:nowrap;">Umowa z NFZ</span>';
+			if ( $card_badges !== '' ) {
+				$html .= '<div style="display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;">' . $card_badges . '</div>';
 			}
 			$html .= '</div>';
 
@@ -486,7 +574,13 @@ function dp_render_gabinetow_v7( $atts ) {
 				$seen_service[ $clean_key ] = true;
 				$s_label = $services_map[ $clean_key ]['label'];
 				$s_price = isset( $prices_data[ $clean_key ] ) ? $prices_data[ $clean_key ] : $prices_data['zachowawcza'];
-				$html   .= '<div class="dp-service-row"><span class="dp-serv-name">' . esc_html( $s_label ) . '</span><span class="dp-serv-price" style="color:#0284c7; font-weight:700;">od ' . intval( $s_price ) . ' zł</span></div>';
+				$wk      = isset( $w_aliases[ $clean_key ] ) ? $w_aliases[ $clean_key ] : $clean_key;
+				$s_disc  = ( $is_partner && isset( $card_discs[ $wk ] ) ) ? (int) $card_discs[ $wk ] : 0;
+				$s_line  = '<span class="dp-serv-price" style="color:#0284c7; font-weight:700;">od ' . intval( $s_price ) . ' zł</span>';
+				if ( $s_disc > 0 && intval( $s_price ) > 0 ) {
+					$s_line .= '<span style="color:#92400e;font-weight:700;font-size:12px;margin-left:6px;">&minus;' . $s_disc . '%: ' . (int) round( intval( $s_price ) * ( 100 - $s_disc ) / 100 ) . ' zł</span>';
+				}
+				$html .= '<div class="dp-service-row"><span class="dp-serv-name">' . esc_html( $s_label ) . '</span><span>' . $s_line . '</span></div>';
 				$count_items++;
 				if ( $count_items >= 3 ) {
 					break;

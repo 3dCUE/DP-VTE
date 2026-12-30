@@ -70,6 +70,9 @@ function forbidden(src, needle, label) {
   ['dp_declared_submitted', 'dp_services_declared[]', 'dp_equipment[]', 'dp_slot_days', 'CBCT / tomograf', 'Najbliższy wolny termin'].forEach((s) => must(f, s));
   /* E4.5: rabat DentPilot per zabieg (0/3/5/10%) */
   ['[discount]', 'Rabat DentPilot', 'rabat 3%', 'rabat 5%', 'rabat 10%'].forEach((s) => must(f, s));
+  /* v0.9.2: honeypot ukryty display:none + neutralna nazwa (autofill przeglądarki nie może go wypełnić) */
+  ['display:none', 'name="dp_form_hp"', 'Pole techniczne', 'autocomplete="off"'].forEach((s) => must(f, s));
+  forbidden(f, 'Strona www <input');
 }
 
 /* --- DP-SEC-01 (zapis nowych pól) --- */
@@ -78,6 +81,12 @@ function forbidden(src, needle, label) {
   ['dp_declared_submitted', 'dp_services_declared', 'dp_equipment', 'dp_slot_days', 'cbct', 'mikroskop'].forEach((x) => must(s, x));
   /* E4.5: zapis rabatu (0/3/5/10) w cennik_widelki */
   ['$row[\'discount\']', "'discount' => $disc_p", 'array( 0, 3, 5, 10 )'].forEach((x) => must(s, x));
+  /* v0.9.2: honeypot dopiero po weryfikacji OTP (człowiek z kodem nie dostaje „Żądanie odrzucone”) */
+  ['$hp_filled', 'dp_form_hp', 'dp_company_website_hp', 'Żądanie odrzucone.', 'Pole techniczne formularza'].forEach((x) => must(s, x));
+  assert.ok(
+    s.indexOf("wp_die( 'Żądanie odrzucone.', 403 )") > s.indexOf('dp_verify_otp( $post->ID, $check_email, $otp_input )'),
+    'Honeypot 403 musi występować PO weryfikacji OTP (nie blokuje ludzi z poprawnym kodem)'
+  );
 }
 
 /* --- DP-ADMIN-CLAIMS (whitelista meta + partner) --- */
@@ -88,6 +97,41 @@ function forbidden(src, needle, label) {
   ['Program partnerski', "'dp_partner'", 'dp_partner_toggle'].forEach((x) => must(a, x));
   /* v0.9.1: wyraźne przyciski akceptacji + odporny handler (ta sama osoba / brak maila) */
   ['Akceptuj zgłoszenie', 'button-primary', 'existing_owner !==', 'Brak e-maila w zgłoszeniu', 'właściciel już przypisany'].forEach((x) => must(a, x));
+}
+
+/* --- DP-WIZ-01 (v0.10): wizytówka gabinetu na froncie --- */
+{
+  const w = read('../snippets/dp-wiz-01.php');
+  assert.ok(w.startsWith('<?php'));
+  [
+    "add_filter( 'the_content'",
+    'dp_wiz01_render',
+    'dp_wiz01_price_rows',
+    'dp_wiz01_format_hours',
+    'dp_wiz01_clean_content',
+    'Wizytówka zweryfikowana',
+    'Dane z rejestru publicznego',
+    'Program partnerski DentPilot',
+    'rabat DentPilot',
+    'Umowa z NFZ',
+    'Najbliższy termin',
+    'cennik_widelki',
+    'dp_partner',
+    'owner_email',
+    'Zarządzaj wizytówką',
+  ].forEach((s) => must(w, s));
+}
+
+/* --- DP-LIST-01 v7.6: badge'y na kartach + cennik_widelki --- */
+{
+  const l = read('../snippets/dp-list-01.php');
+  ['v7.6', 'dp_list_parse_widelki', 'Wizytówka zweryfikowana', 'Program partnerski', 'rabat DentPilot', 'widelki_use'].forEach((s) => must(l, s));
+}
+
+/* --- DP-SCHEMA-01 v2: JSON-LD z meta (dane po przejęciu wizytówki) --- */
+{
+  const sc = read('../snippets/dp-schema-01.php');
+  ['v2 (v0.10)', "get_post_meta( $post_id, 'adres'", "get_post_meta( $post_id, 'telefon'", "get_post_meta( $post_id, 'godziny_otwarcia'"].forEach((x) => must(sc, x));
 }
 
 console.log('Testy E2 (panel, PWA, formularz, whitelista meta) przeszły pomyślnie.');

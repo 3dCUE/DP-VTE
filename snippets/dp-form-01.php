@@ -306,7 +306,7 @@ if ( ! function_exists( 'dp_form01_render' ) ) {
 		.dp-form01-notice.ok{background:#dcfce7;color:#166534}
 		.dp-form01-notice.err{background:#fee2e2;color:#991b1b}
 		.dp-form01-notice.warn{background:#fef3c7;color:#92400e}
-		.dp-form01-hp{position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden}
+		.dp-form01-hp{display:none}
 		.dp-form01-search{display:flex;gap:8px;margin:10px 0}
 		.dp-form01-search input{flex:1}
 		.dp-form01-results{margin:12px 0 0;padding-left:18px}
@@ -399,11 +399,11 @@ if ( ! function_exists( 'dp_form01_render' ) ) {
 
 		$out .= '<div class="dp-form01-card">';
 		$out .= '<h3>Krok 1: Wyślij kod weryfikacyjny</h3>';
-		$out .= '<form method="post" action="' . esc_url( $form_action ) . '" class="dp-form01-form">';
+		$out .= '<form method="post" action="' . esc_url( $form_action ) . '" class="dp-form01-form" autocomplete="off">';
 		$out .= '<input type="hidden" name="dp_manage_action" value="send_otp">';
 		$out .= '<input type="hidden" name="dp_manage_nonce" value="' . esc_attr( $nonce ) . '">';
 		$out .= '<input type="hidden" name="dp_gabinet_slug" value="' . esc_attr( $post->post_name ) . '">';
-		$out .= '<div class="dp-form01-hp" aria-hidden="true"><label>Strona www <input type="text" name="dp_company_website_hp" tabindex="-1" autocomplete="off"></label></div>';
+		$out .= '<div class="dp-form01-hp" style="display:none" aria-hidden="true"><label>Pole techniczne <input type="text" name="dp_form_hp" tabindex="-1" autocomplete="off"></label></div>';
 		if ( $owner_email === '' ) {
 			$out .= '<label for="dp_owner_email_send">Twój adres e-mail *</label>';
 			$out .= '<input id="dp_owner_email_send" type="email" name="dp_owner_email" required placeholder="np. kontakt@gabinet.pl">';
@@ -413,11 +413,11 @@ if ( ! function_exists( 'dp_form01_render' ) ) {
 
 		$out .= '<div class="dp-form01-card">';
 		$out .= '<h3>Krok 2: Podaj kod OTP i zapisz dane</h3>';
-		$out .= '<form method="post" action="' . esc_url( $form_action ) . '" class="dp-form01-form">';
+		$out .= '<form method="post" action="' . esc_url( $form_action ) . '" class="dp-form01-form" autocomplete="off">';
 		$out .= '<input type="hidden" name="dp_manage_action" value="save_changes">';
 		$out .= '<input type="hidden" name="dp_manage_nonce" value="' . esc_attr( $nonce ) . '">';
 		$out .= '<input type="hidden" name="dp_gabinet_slug" value="' . esc_attr( $post->post_name ) . '">';
-		$out .= '<div class="dp-form01-hp" aria-hidden="true"><label>Strona www <input type="text" name="dp_company_website_hp" tabindex="-1" autocomplete="off"></label></div>';
+		$out .= '<div class="dp-form01-hp" style="display:none" aria-hidden="true"><label>Pole techniczne <input type="text" name="dp_form_hp" tabindex="-1" autocomplete="off"></label></div>';
 
 		$out .= '<div class="dp-form01-grid">';
 		if ( $owner_email === '' ) {

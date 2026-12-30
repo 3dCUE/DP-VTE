@@ -1,6 +1,7 @@
 <?php
 /**
  * DP-SCHEMA-01: JSON-LD Dentist dla wizytówek + atrybucja OSM (ODbL) w stopce.
+ * v2 (v0.10): JSON-LD preferuje meta (adres, telefon, godziny_otwarcia) — dane aktualne po przejęciu wizytówki.
  * Status docelowy: ACTIVE
  */
 if ( ! defined( 'ABSPATH' ) ) {
@@ -17,8 +18,8 @@ if ( ! function_exists( 'dp_schema_placowka_jsonld' ) ) {
 		$url     = get_permalink( $post_id );
 		$content = (string) get_post_field( 'post_content', $post_id );
 
-		$adres = '';
-		if ( preg_match( '/Adres:\s*(.+?)<br>/i', $content, $m ) ) {
+		$adres = trim( (string) get_post_meta( $post_id, 'adres', true ) );
+		if ( $adres === '' && preg_match( '/Adres:\s*(.+?)<br>/i', $content, $m ) ) {
 			$adres = trim( wp_strip_all_tags( $m[1] ) );
 		}
 		$street = $adres;
@@ -64,7 +65,10 @@ if ( ! function_exists( 'dp_schema_placowka_jsonld' ) ) {
 				'longitude' => $lon,
 			);
 		}
-		if ( preg_match( '/Telefon:\s*([^<]+)/i', $content, $m ) ) {
+		$telefon_meta = trim( (string) get_post_meta( $post_id, 'telefon', true ) );
+		if ( $telefon_meta !== '' ) {
+			$data['telephone'] = $telefon_meta;
+		} elseif ( preg_match( '/Telefon:\s*([^<]+)/i', $content, $m ) ) {
 			$data['telephone'] = trim( $m[1] );
 		}
 		if ( preg_match( '/Email:\s*([^<]+)/i', $content, $m ) ) {
@@ -73,10 +77,14 @@ if ( ! function_exists( 'dp_schema_placowka_jsonld' ) ) {
 		if ( preg_match( '/Strona:\s*([^<]+)/i', $content, $m ) ) {
 			$data['sameAs'] = array( trim( $m[1] ) );
 		}
-		if ( preg_match( '/Godziny:\s*([^<]+)/i', $content, $hm ) ) {
+		$hours_raw = trim( (string) get_post_meta( $post_id, 'godziny_otwarcia', true ) );
+		if ( $hours_raw === '' && preg_match( '/Godziny:\s*([^<]+)/i', $content, $hm ) ) {
+			$hours_raw = trim( $hm[1] );
+		}
+		if ( $hours_raw !== '' ) {
 			$map   = array( 'pn-pt' => 'Mo-Fr', 'pn' => 'Mo', 'wt' => 'Tu', 'sr' => 'We', 'czw' => 'Th', 'pt' => 'Fr', 'sb' => 'Sa', 'sob' => 'Sa', 'nd' => 'Su', 'niedz' => 'Su' );
 			$hours = array();
-			foreach ( preg_split( '/[,;]+/', strtolower( $hm[1] ) ) as $seg ) {
+			foreach ( preg_split( '/[,;]+/', strtolower( $hours_raw ) ) as $seg ) {
 				if ( preg_match( '/^\s*(pn-pt|pn|wt|sr|czw|pt|sb|sob|nd|niedz)\s*:\s*(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})\s*$/u', $seg, $sm ) ) {
 					$hours[] = $map[ $sm[1] ] . ' ' . $sm[2] . '-' . $sm[3];
 				}

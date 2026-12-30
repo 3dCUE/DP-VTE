@@ -23,12 +23,9 @@ function dp_register_manage_security_hooks() {
 		wp_die( 'Nieprawidłowy token bezpieczeństwa.', 403 );
 	}
 
-	// Honeypot (boty wypełniają ukryte pole)
-	if ( ! empty( $_POST['dp_company_website_hp'] ) ) {
-		wp_die( 'Żądanie odrzucone.', 403 );
-	}
-
-	$ip       = dp_get_client_ip();
+	$ip  = dp_get_client_ip();
+	// v0.9.2: honeypot sprawdzany dopiero po weryfikacji OTP (patrz niżej) — autofill przeglądarki nie może blokować ludzi z poprawnym kodem
+	$hp_filled = ! empty( $_POST['dp_form_hp'] ) || ! empty( $_POST['dp_company_website_hp'] );
 	$rl_key   = 'dp_rl_' . md5( $ip );
 	$attempts = (int) get_transient( $rl_key );
 	if ( $attempts >= 12 ) {
@@ -54,6 +51,12 @@ function dp_register_manage_security_hooks() {
 	$otp_input   = isset( $_POST['dp_otp_code'] ) ? preg_replace( '/\D+/', '', (string) wp_unslash( $_POST['dp_otp_code'] ) ) : '';
 
 	if ( $action === 'send_otp' ) {
+		// v0.9.2: przy wypełnionym honeypot (np. autofill) nie blokujemy twardo — czytelny komunikat i powrót do formularza
+		if ( $hp_filled ) {
+			set_transient( $notice_key, array( 'type' => 'err', 'text' => 'Pole techniczne formularza zostało wypełnione automatycznie. Odśwież stronę i kliknij „Wyślij kod OTP” ponownie.' ), 120 );
+			wp_safe_redirect( $redirect_base );
+			exit;
+		}
 		$target_email = $owner_email ? $owner_email : $req_email;
 		if ( ! is_email( $target_email ) ) {
 			set_transient( $notice_key, array( 'type' => 'err', 'text' => 'Podaj poprawny adres e-mail do weryfikacji.' ), 120 );
@@ -101,6 +104,10 @@ function dp_register_manage_security_hooks() {
 		if ( $action === 'save_changes' ) {
 		$check_email = $owner_email ? $owner_email : $req_email;
 		if ( ! is_email( $check_email ) || strlen( $otp_input ) !== 6 || ! dp_verify_otp( $post->ID, $check_email, $otp_input ) ) {
+			/* v0.9.2: twarda blokada tylko dla botów (honeypot + brak poprawnego OTP); człowiek z poprawnym kodem przechodzi */
+			if ( $hp_filled ) {
+				wp_die( 'Żądanie odrzucone.', 403 );
+			}
 			set_transient( $notice_key, array( 'type' => 'err', 'text' => 'Nieprawidłowy lub wygasły kod OTP. Wyślij nowy kod i spróbuj ponownie.' ), 120 );
 			wp_safe_redirect( $redirect_base );
 			exit;
