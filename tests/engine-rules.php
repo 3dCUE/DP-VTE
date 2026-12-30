@@ -70,7 +70,7 @@ function ok( $cond, $label ) {
 }
 
 /* 0. Sanity: wersja */
-ok( '0.8.1' === DP_ENGINE01_VERSION, 'wersja 0.8.1' );
+ok( '0.9' === DP_ENGINE01_VERSION, 'wersja 0.9' );
 
 /* 1. Red flagi */
 $rf = dp_engine01_evaluate(
@@ -326,6 +326,34 @@ $agadent_rows = array(
 );
 $ded2 = dp_engine01_dedupe_rows( $agadent_rows );
 ok( 1 === count( $ded2 ) && 31 === $ded2[0]['info']['id'], 'dedupe_rows: AGADENT 16A/A i 16A./A => 1 wpis' );
+
+/* 11. E4.5 (v0.9): rabaty DentPilot — cennik_widelki.discount, cena po rabacie, filtr „co najmniej” */
+$disc_map = dp_engine01_discounts_from_widelki( array(
+	array( 'service' => 'higienizacja', 'min' => 300, 'max' => 550, 'discount' => 10 ),
+	array( 'service' => 'implantologia', 'min' => 4500, 'max' => 8000, 'discount' => 3 ),
+	array( 'service' => 'chirurgia', 'min' => 550, 'max' => 1200, 'discount' => 5 ),
+	array( 'service' => 'protetyka', 'min' => 1800, 'max' => 3500, 'discount' => 7 ),
+) );
+ok( 10 === $disc_map['higienizacja'] && 3 === $disc_map['implantologia'] && 5 === $disc_map['chirurgia'], 'discounts_from_widelki: 3/5/10' );
+ok( ! isset( $disc_map['protetyka'] ), 'discounts_from_widelki: niedozwolony rabat (7%) pomijany' );
+ok( 270 === dp_engine01_price_after_discount( 300, 10 ), 'price_after_discount 300-10% = 270' );
+ok( 4365 === dp_engine01_price_after_discount( 4500, 3 ), 'price_after_discount 4500-3% = 4365' );
+ok( 300 === dp_engine01_price_after_discount( 300, 0 ), 'price_after_discount bez rabatu = cena' );
+ok( null === dp_engine01_price_after_discount( 0, 10 ), 'price_after_discount brak ceny = null' );
+$disc_rows = array(
+	array( 'score' => 9, 'matched' => true, 'info' => array( 'id' => 41, 'title' => 'Zero', 'discount_pct' => 0 ) ),
+	array( 'score' => 8, 'matched' => true, 'info' => array( 'id' => 42, 'title' => 'Trzy', 'discount_pct' => 3 ) ),
+	array( 'score' => 7, 'matched' => true, 'info' => array( 'id' => 43, 'title' => 'Dziesiec', 'discount_pct' => 10 ) ),
+	array( 'score' => 6, 'matched' => true, 'info' => array( 'id' => 44, 'title' => 'Piec', 'discount_pct' => 5 ) ),
+);
+$res = dp_engine01_apply_discount_filter( $disc_rows, 5 );
+ok( array( 43, 44 ) === $ids_of( $res ) && true === $res['applied'], 'discount_filter 5%: gabinety 10% i 5%, wyższy rabat najpierw' );
+$res = dp_engine01_apply_discount_filter( $disc_rows, 10 );
+ok( array( 43 ) === $ids_of( $res ), 'discount_filter 10%: tylko gabinet 10%' );
+$res = dp_engine01_apply_discount_filter( $disc_rows, 0 );
+ok( 4 === count( $res['rows'] ) && false === $res['applied'], 'discount_filter 0: bez filtra' );
+$res = dp_engine01_apply_discount_filter( array( $disc_rows[0], $disc_rows[1] ), 5 );
+ok( 2 === count( $res['rows'] ) && false === $res['applied'] && false !== strpos( $res['notice'], 'Brak gabinetów z rabatem co najmniej 5%' ), 'discount_filter: brak trafień => wszystkie + komunikat' );
 
 echo 'Testy DP-ENGINE-01 (reguly PHP): pass=' . $pass . ' fail=' . $fail . "\n";
 exit( $fail > 0 ? 1 : 0 );

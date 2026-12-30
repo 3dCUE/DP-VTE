@@ -16,7 +16,7 @@ function forbidden(needle, label) {
 }
 
 // Wersja i shortcode
-must("'0.8.1'", 'wersja 0.8.1');
+must("'0.9'", 'wersja 0.9');
 must("add_shortcode( 'dentpilot_analiza_ai'");
 must("id=\"dp-eng-open\"");
 
@@ -67,6 +67,11 @@ must('14px 0 20px', 'odstęp nad/pod przyciskiem „Nagraj ponownie”');
 // v0.8.1: asystent — obiektyw w górnym rogu + kierowanie z pełnego kadru (toothAll/toothCx/toothCy),
 // opinie Google w popupie (iframe ładowany po kliknięciu), dedupe adresów z ukośnikiem
 ['górnym rogu', 'toothAll', 'toothCx', 'toothCy', 'dpGuideMoveMsg', 'dp-eng-gmodal', 'dp-eng-gmap', 'dp-eng-gmodal-close', 'output=embed', '<iframe', 'openGoogle', 'closeGoogle', 'Otwórz w Google Maps', 'dp-eng-gmap-open'].forEach((s) => must(s));
+
+// v0.9 (E4.5): rabaty DentPilot — cennik_widelki.discount, filtr checkboxów „co najmniej”, cena po rabacie, dossier/panel
+['dp_engine01_discounts_from_widelki', 'dp_engine01_price_after_discount', 'dp_engine01_apply_discount_filter', 'discount_pct', 'price_after', 'dp-eng-disc-chips', 'data-sort="price"', '>3% taniej<', '>5% taniej<', '>10% taniej<', 'Rabat DentPilot (co najmniej)', 'rabat DentPilot:', 'z rabatem DentPilot:', 'partner_discount', 'dp_partner_discount', "fd.append('discount'", 'discount_tier'].filter((s) => s !== 'data-sort="price"').forEach((s) => must(s));
+forbidden('data-sort="price"', 'v0.9: chip „Najtaniej” zastąpiony filtrem rabatu DentPilot');
+forbidden('>Najtaniej<', 'v0.9: brak chipa „Najtaniej”');
 
 // Overlay (czyste okno badania)
 ['id="dp-eng"', 'id="dp-eng-close"', 'dp-eng-lock', 'aria-label="Zamknij badanie"'].forEach((s) => must(s));

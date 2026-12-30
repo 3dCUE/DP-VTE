@@ -38,6 +38,8 @@ function forbidden(src, needle, label) {
   ].forEach((s) => must(p, s));
   forbidden(p, 'dp_photo_', 'brak starych pól zdjęć');
   forbidden(p, 'dp-frames', 'v0.4: bez klatek w panelu');
+  /* E4.5: panel pokazuje rabat DentPilot do zastosowania */
+  ['dp_partner_discount', 'partner_discount', 'Rabat DentPilot'].forEach((s) => must(p, s));
 }
 
 /* --- DP-PWA-01 --- */
@@ -66,18 +68,24 @@ function forbidden(src, needle, label) {
 {
   const f = read('../snippets/dp-form-01.php');
   ['dp_declared_submitted', 'dp_services_declared[]', 'dp_equipment[]', 'dp_slot_days', 'CBCT / tomograf', 'Najbliższy wolny termin'].forEach((s) => must(f, s));
+  /* E4.5: rabat DentPilot per zabieg (0/3/5/10%) */
+  ['[discount]', 'Rabat DentPilot', 'rabat 3%', 'rabat 5%', 'rabat 10%'].forEach((s) => must(f, s));
 }
 
 /* --- DP-SEC-01 (zapis nowych pól) --- */
 {
   const s = read('../snippets/dp-sec-01.php');
   ['dp_declared_submitted', 'dp_services_declared', 'dp_equipment', 'dp_slot_days', 'cbct', 'mikroskop'].forEach((x) => must(s, x));
+  /* E4.5: zapis rabatu (0/3/5/10) w cennik_widelki */
+  ['$row[\'discount\']', "'discount' => $disc_p", 'array( 0, 3, 5, 10 )'].forEach((x) => must(s, x));
 }
 
-/* --- DP-ADMIN-CLAIMS (whitelista meta) --- */
+/* --- DP-ADMIN-CLAIMS (whitelista meta + partner) --- */
 {
   const a = read('../snippets/dp-admin-claims.php');
   ["'dp_services_declared'", "'dp_equipment'", "'dp_slot_days'"].forEach((x) => must(a, x));
+  /* E4.5: kolumna + przełącznik programu partnerskiego */
+  ['Program partnerski', "'dp_partner'", 'dp_partner_toggle'].forEach((x) => must(a, x));
 }
 
 console.log('Testy E2 (panel, PWA, formularz, whitelista meta) przeszły pomyślnie.');

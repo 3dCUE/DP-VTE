@@ -64,6 +64,11 @@
 - **dedupe v3.1:** normalizacja ukośnika w adresie („16A./A” == „16A /A” == „16A/A”) — łapie duplikat AGADENT Zawiszy 16A/A;
 - **Opinie Google w popupie:** modal z `iframe` (mapa ładowana dopiero po kliknięciu) + „Otwórz w Google Maps (nowa karta)”; zamykanie przyciskiem, tłem i `Esc`; strona pod modalem zostaje (nie tracimy pacjenta).
 
+**Aktualizacja v0.9 (E4.5, 2026-12-29 — wdrożone w repo, do wgrania):** program partnerski — szczegóły w `docs/partner-program.md`:
+- `DP-FORM-01` — przy każdym zabiegu select „Rabat DentPilot” (bez / 3% / 5% / 10%); `DP-SEC-01` zapisuje `discount` w `cennik_widelki` (0/3/5/10); `DP-ADMIN-CLAIMS` — kolumna „Program partnerski” z przełącznikiem `dp_partner` (admin);
+- `DP-ENGINE-01`: rabaty tylko dla gabinetów partnerskich (`discount_pct` per usługa pacjenta, fallback `dp_cashback_pct`), cena po rabacie, **checkboxy „3% / 5% / 10% taniej” (co najmniej)** w wynikach zamiast chipa „Najtaniej”, karty z badge `-X%` i „z rabatem DentPilot: X zł”, komunikat o liczbie gabinetów z rabatem, filtr w `dp_engine01_triage` (`discount`);
+- dossier/raport/`DP-PANEL-01`: „Rabat DentPilot: X% na [usługa] — do zastosowania w gabinecie”; `dp_partner_discount` meta.
+
 ## 3. Architektura danych: Edge + hybryda (RODO)
 - **Przed akceptacją:** brak uploadu zdjęć; brak zapisu w IndexedDB/localStorage po zamknięciu karty; sesja anonimowa.
 - **Po akceptacji:** upload przez uwierzytelniony endpoint (nonce, sesja, rate limit); walidacja MIME/rozmiaru (**v0.2: 1 nagranie wideo** ≤ 25 MB — WebM/MP4 po magic bytes + `finfo`; poster i do 5 klatek jako JPEG ≤ 5 MB, ponownie kodowane przez `wp_get_image_editor` → bez EXIF); losowe nazwy katalogu; katalog prywatny poza publicznym `/uploads/` (`.htaccess` deny + streaming przez PHP po tokenie/uprawnieniu, wideo z HTTP Range 206); **v0.3 (E2):** jeśli na hostingu jest ffmpeg — WebM→MP4 (H.264, `-map_metadata -1`) oraz czyszczenie metadanych MP4 (`-c copy -map_metadata -1`); gdy ffmpeg brak — bez transkodowania (ryzyko rezydualne: plik z systemowego aparatu może mieć metadane; nagrania z przeglądarki są czyste).
@@ -139,6 +144,7 @@ Czasy i materiały to **szacunki robocze** demo; stomatolog potwierdzi je przed 
 - **v0.7.2 (2026-12-29, do wgrania):** bez przycisku „Użyj aparatu telefonu (macro/4K)” (zostaje tylna kamera + wgrywanie pliku), większe odstępy checkboxów samooceny i przycisku „Nagraj ponownie”, głosowe + widoczne ostrzeżenie o świetle lampy („możesz przymknąć oczy”).
 - **v0.8 / E3‑G (2026-12-29, do wgrania + pliki modelu):** asystent kadru — MediaPipe Face Landmarker self‑hostowany (`/wp-content/uploads/dp-models/faceguide/1/`), prowadzenie głosem/wibracją w fazie „Ustawienie kadru” (pre‑roll) i podczas nagrywania, funkcja `dpGuideEval()` + testy, fallback na dotychczasowe metryki.
 - **v0.8.1 (2026-12-29, do wgrania):** asystent — wskazówka „obiektyw w górnym rogu telefonu”, kierowanie z pełnego kadru (środek ciężkości zębów: prawo/lewo/góra/dół), dedupe adresów z ukośnikiem (AGADENT 16A./A), Opinie Google w popupie (modal z iframe ładowanym po kliknięciu, Esc/tło/Zamknij, link „nowa karta”).
+- **v0.9 / E4.5 (2026-12-29, do wgrania):** program partnerski — rabaty per zabieg (0/3/5/10%) w formularzu gabinetu (`DP-FORM-01`/`DP-SEC-01`), przełącznik partnera w `DP-ADMIN-CLAIMS`, checkboxy „3/5/10% taniej (co najmniej)” w wynikach (zamiast „Najtaniej”), ceny po rabacie i badge `-X%`, rabat w dossier/raporcie/`DP-PANEL-01`.
 - **E3:** Edge AI (prototyp na urządzeniu; wynik jako „obserwacje do weryfikacji”, bez diagnozy).
 - **E4:** LLM tylko do języka (provider-agnostycznie, limit budżetu, DPA/UE, bez zdjęć/PII).
 - **E5:** konsultant kliniczny + walidacja + dokumentacja MDR/PARP.

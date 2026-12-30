@@ -206,6 +206,15 @@ function dp_panel01_render() {
 	if ( ! empty( $triage['price'] ) ) {
 		$out .= '<tr><th>Widełki orientacyjne</th><td>' . (int) $triage['price']['min'] . '–' . (int) $triage['price']['max'] . ' zł</td></tr>';
 	}
+	/* E4.5: rabat DentPilot wybranego gabinetu (program partnerski) — do zastosowania u pacjenta */
+	$pdisc = (int) get_post_meta( $lead, 'dp_partner_discount', true );
+	if ( $pdisc <= 0 && ! empty( $dossier['partner_discount']['pct'] ) ) {
+		$pdisc = (int) $dossier['partner_discount']['pct'];
+	}
+	if ( $pdisc > 0 ) {
+		$pdisc_label = isset( $dossier['partner_discount']['service_label'] ) ? (string) $dossier['partner_discount']['service_label'] : (string) ( $triage['service_label'] ?? '' );
+		$out .= '<tr><th>Rabat DentPilot</th><td><strong>' . $pdisc . '% na ' . esc_html( $pdisc_label ) . '</strong> — do zastosowania w gabinecie (program partnerski; pacjent przyszedł z DentPilot).</td></tr>';
+	}
 	if ( ! empty( $triage['procedure'] ) ) {
 		$out .= '<tr><th>Czas / materiały</th><td>' . esc_html( (string) ( $triage['procedure']['time'] ?? '' ) ) . ' · ' . esc_html( (string) ( $triage['procedure']['materials'] ?? '' ) ) . '</td></tr>';
 	}

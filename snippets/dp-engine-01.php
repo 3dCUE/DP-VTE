@@ -32,7 +32,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 if ( ! defined( 'DP_ENGINE01_VERSION' ) ) {
-	define( 'DP_ENGINE01_VERSION', '0.8.1' );
+	define( 'DP_ENGINE01_VERSION', '0.9' );
 }
 
 /* -------------------------------------------------------------------------
@@ -917,6 +917,76 @@ function dp_engine01_prices_from_content( $content, $service_keys = null ) {
 	return $map;
 }
 
+/* E4.5: rabaty DentPilot z cennik_widelki (wiersze {service,min,max,discount}) — mapa usługa => % (tylko 3/5/10) */
+function dp_engine01_discounts_from_widelki( $widelki ) {
+	$out = array();
+	if ( ! is_array( $widelki ) ) {
+		return $out;
+	}
+	foreach ( $widelki as $wrow ) {
+		if ( ! is_array( $wrow ) || empty( $wrow['service'] ) ) {
+			continue;
+		}
+		$canon = dp_engine01_canonical_services( (string) $wrow['service'] );
+		$skey  = ! empty( $canon[0] ) ? $canon[0] : sanitize_key( (string) $wrow['service'] );
+		$disc  = isset( $wrow['discount'] ) ? (int) $wrow['discount'] : 0;
+		if ( ! in_array( $disc, array( 0, 3, 5, 10 ), true ) ) {
+			$disc = 0;
+		}
+		if ( $skey !== '' && $disc > 0 ) {
+			$out[ $skey ] = $disc;
+		}
+	}
+	return $out;
+}
+
+/* E4.5: cena po rabacie DentPilot (zaokrąglona do złotówki) */
+function dp_engine01_price_after_discount( $price, $pct ) {
+	$price = (int) $price;
+	$pct   = (int) $pct;
+	if ( $price <= 0 ) {
+		return null;
+	}
+	if ( $pct <= 0 ) {
+		return $price;
+	}
+	return (int) round( $price * ( 100 - min( 100, $pct ) ) / 100 );
+}
+
+/* E4.5: filtr wyników po rabacie DentPilot — „co najmniej” X% na usługę pacjenta (3/5/10).
+   Zwraca: rows (posortowane: wyższy rabat najpierw, remisy zachowują kolejność score), tier, applied, notice. */
+function dp_engine01_apply_discount_filter( $rows, $tier ) {
+	$tier = (int) $tier;
+	$rows = array_values( (array) $rows );
+	$out  = array( 'rows' => $rows, 'tier' => 0, 'applied' => false, 'notice' => '' );
+	if ( ! in_array( $tier, array( 3, 5, 10 ), true ) ) {
+		return $out;
+	}
+	$out['tier'] = $tier;
+	$f           = array();
+	foreach ( $rows as $row ) {
+		if ( isset( $row['info']['discount_pct'] ) && (int) $row['info']['discount_pct'] >= $tier ) {
+			$f[] = $row;
+		}
+	}
+	if ( empty( $f ) ) {
+		$out['notice'] = 'Brak gabinetów z rabatem co najmniej ' . $tier . '% na tę usługę — pokazujemy wszystkie dopasowane gabinety.';
+		return $out;
+	}
+	usort(
+		$f,
+		function ( $a, $b ) {
+			$da = isset( $a['info']['discount_pct'] ) ? (int) $a['info']['discount_pct'] : 0;
+			$db = isset( $b['info']['discount_pct'] ) ? (int) $b['info']['discount_pct'] : 0;
+			return $db <=> $da;
+		}
+	);
+	$out['rows']    = $f;
+	$out['applied'] = true;
+	$out['notice']  = 'Gabinetów z rabatem co najmniej ' . $tier . '% na tę usługę: ' . count( $f ) . '.';
+	return $out;
+}
+
 function dp_engine01_placowka_info( $id, $lat = null, $lon = null ) {
 	$post = get_post( $id );
 	if ( ! $post ) {
@@ -960,7 +1030,8 @@ function dp_engine01_placowka_info( $id, $lat = null, $lon = null ) {
 	foreach ( $prices as $pk => $pv ) {
 		$price_src[ $pk ] = 'content';
 	}
-	$widelki = json_decode( (string) get_post_meta( $id, 'cennik_widelki', true ), true );
+	$widelki   = json_decode( (string) get_post_meta( $id, 'cennik_widelki', true ), true );
+	$discounts = dp_engine01_discounts_from_widelki( $widelki );
 	if ( is_array( $widelki ) ) {
 		foreach ( $widelki as $wrow ) {
 			if ( ! is_array( $wrow ) || empty( $wrow['service'] ) ) {
@@ -1003,6 +1074,7 @@ function dp_engine01_placowka_info( $id, $lat = null, $lon = null ) {
 		'declared'   => ! empty( $declared ),
 		'prices'     => $prices,
 		'price_src'  => $price_src,
+		'discounts'  => $discounts,
 	);
 }
 
@@ -1107,8 +1179,8 @@ function dp_engine01_apply_sort( $scored, $sort, $lat, $lon, $limit, $offset = 0
 	return $out;
 }
 
-function dp_engine01_find_cabinets( $city, $service_keys, $want_nfz = false, $lat = null, $lon = null, $limit = 5, $sort = 'best', $offset = 0 ) {
-	$out       = array( 'cabinets' => array(), 'city_label' => '', 'notice' => '', 'fallback' => false, 'sort' => 'best', 'total' => 0, 'nfz_total' => 0, 'has_more' => false, 'offset' => 0, 'limit' => 5 );
+function dp_engine01_find_cabinets( $city, $service_keys, $want_nfz = false, $lat = null, $lon = null, $limit = 5, $sort = 'best', $offset = 0, $min_discount = 0 ) {
+	$out       = array( 'cabinets' => array(), 'city_label' => '', 'notice' => '', 'fallback' => false, 'sort' => 'best', 'total' => 0, 'nfz_total' => 0, 'has_more' => false, 'offset' => 0, 'limit' => 5, 'discount_tier' => 0 );
 	$city_slug = sanitize_title( (string) $city );
 	if ( $city_slug === '' ) {
 		$out['notice'] = 'Wybierz miasto, aby dopasować gabinety.';
@@ -1183,6 +1255,21 @@ function dp_engine01_find_cabinets( $city, $service_keys, $want_nfz = false, $la
 		}
 		$info['price_from']   = $price_from;
 		$info['price_source'] = $price_source;
+		/* E4.5: rabat DentPilot (tylko gabinety partnerskie) — najpierw usługa pacjenta, potem fallback dp_cashback_pct */
+		$discount_pct = 0;
+		if ( ! empty( $info['partner'] ) ) {
+			foreach ( (array) $service_keys as $want ) {
+				if ( ! empty( $info['discounts'][ $want ] ) ) {
+					$discount_pct = (int) $info['discounts'][ $want ];
+					break;
+				}
+			}
+			if ( $discount_pct <= 0 && ! empty( $info['cashback'] ) ) {
+				$discount_pct = (int) $info['cashback'];
+			}
+		}
+		$info['discount_pct'] = $discount_pct;
+		$info['price_after']  = ( $price_from !== null && $discount_pct > 0 ) ? dp_engine01_price_after_discount( $price_from, $discount_pct ) : null;
 		$scored[] = array( 'score' => $score, 'matched' => $matched, 'info' => $info );
 	}
 	usort(
@@ -1198,6 +1285,15 @@ function dp_engine01_find_cabinets( $city, $service_keys, $want_nfz = false, $la
 	$scored    = dp_engine01_dedupe_rows( $scored );
 	$limit     = max( 1, min( 20, (int) $limit ) );
 	$offset    = max( 0, (int) $offset );
+	/* E4.5: filtr rabatu DentPilot (co najmniej X%) — przed sortowaniem i paginacją */
+	$dfilter = dp_engine01_apply_discount_filter( $scored, $min_discount );
+	if ( $dfilter['tier'] > 0 ) {
+		$scored               = $dfilter['rows'];
+		$out['discount_tier'] = (int) $dfilter['tier'];
+		if ( $dfilter['notice'] !== '' ) {
+			$out['notice'] = $dfilter['notice'];
+		}
+	}
 	$nfz_total = 0;
 	foreach ( $scored as $row ) {
 		if ( ! empty( $row['info']['nfz'] ) ) {
@@ -1215,7 +1311,9 @@ function dp_engine01_find_cabinets( $city, $service_keys, $want_nfz = false, $la
 		$sorted       = dp_engine01_apply_sort( $scored, $sort, $lat, $lon, $limit, $offset );
 		$out['total'] = isset( $sorted['total'] ) ? (int) $sorted['total'] : count( $scored );
 		if ( ! empty( $sorted['rows'] ) ) {
-			$out['notice'] = $sorted['notice'];
+			if ( $sorted['notice'] !== '' ) {
+				$out['notice'] = $sorted['notice'];
+			}
 			foreach ( $sorted['rows'] as $row ) {
 				$picked[] = $row['info'];
 			}
@@ -1309,6 +1407,7 @@ function dp_engine01_ajax_triage() {
 	$sort   = ( isset( $_POST['sort'] ) && ! is_array( $_POST['sort'] ) ) ? sanitize_key( wp_unslash( $_POST['sort'] ) ) : 'best';
 	$limit  = ( isset( $_POST['limit'] ) && is_numeric( $_POST['limit'] ) ) ? (int) $_POST['limit'] : 5;
 	$offset = ( isset( $_POST['offset'] ) && is_numeric( $_POST['offset'] ) ) ? (int) $_POST['offset'] : 0;
+	$min_disc = ( isset( $_POST['discount'] ) && is_numeric( $_POST['discount'] ) ) ? (int) $_POST['discount'] : 0;
 	if ( $limit < 1 ) {
 		$limit = 5;
 	}
@@ -1319,9 +1418,9 @@ function dp_engine01_ajax_triage() {
 		$offset = 0;
 	}
 
-	$cab = array( 'cabinets' => array(), 'city_label' => '', 'notice' => '', 'fallback' => false, 'sort' => $sort, 'total' => 0, 'nfz_total' => 0, 'has_more' => false, 'offset' => $offset, 'limit' => $limit );
+	$cab = array( 'cabinets' => array(), 'city_label' => '', 'notice' => '', 'fallback' => false, 'sort' => $sort, 'total' => 0, 'nfz_total' => 0, 'has_more' => false, 'offset' => $offset, 'limit' => $limit, 'discount_tier' => 0 );
 	if ( empty( $result['red_flag'] ) ) {
-		$cab = dp_engine01_find_cabinets( $in['city'], $result['service_keys'], ! empty( $in['nfz'] ), $lat, $lon, $limit, $sort, $offset );
+		$cab = dp_engine01_find_cabinets( $in['city'], $result['service_keys'], ! empty( $in['nfz'] ), $lat, $lon, $limit, $sort, $offset, $min_disc );
 	}
 
 	wp_send_json_success(
@@ -1336,6 +1435,7 @@ function dp_engine01_ajax_triage() {
 			'has_more'   => ! empty( $cab['has_more'] ),
 			'offset'     => isset( $cab['offset'] ) ? (int) $cab['offset'] : $offset,
 			'limit'      => isset( $cab['limit'] ) ? (int) $cab['limit'] : $limit,
+			'discount_tier' => isset( $cab['discount_tier'] ) ? (int) $cab['discount_tier'] : 0,
 		)
 	);
 }
@@ -1735,6 +1835,21 @@ function dp_engine01_ajax_submit() {
 		wp_send_json_error( array( 'message' => 'Nie udało się zapisać zgłoszenia. Spróbuj ponownie.' ), 500 );
 	}
 
+	/* E4.5: rabat DentPilot wybranego gabinetu dla usługi pacjenta (do dossier/panelu/raportu) */
+	$chosen_info = dp_engine01_placowka_info( $clinic->ID );
+	$chosen_disc = 0;
+	if ( $chosen_info && ! empty( $chosen_info['partner'] ) ) {
+		foreach ( (array) $triage['service_keys'] as $want ) {
+			if ( ! empty( $chosen_info['discounts'][ $want ] ) ) {
+				$chosen_disc = (int) $chosen_info['discounts'][ $want ];
+				break;
+			}
+		}
+		if ( $chosen_disc <= 0 && ! empty( $chosen_info['cashback'] ) ) {
+			$chosen_disc = (int) $chosen_info['cashback'];
+		}
+	}
+
 	$token   = wp_generate_password( 40, false, false );
 	$dossier = array(
 		'version'         => DP_ENGINE01_VERSION,
@@ -1747,6 +1862,10 @@ function dp_engine01_ajax_submit() {
 		'triage'          => $triage,
 		'procedure'       => $triage['procedure'],
 		'price'           => $triage['price'],
+		'partner_discount' => array(
+			'pct'           => (int) $chosen_disc,
+			'service_label' => $triage['service_label'],
+		),
 		'media'           => $media,
 		'consents'        => array(
 			'contact'      => true,
@@ -1777,6 +1896,7 @@ function dp_engine01_ajax_submit() {
 	update_post_meta( $lead_id, 'dp_city', $city_label );
 	update_post_meta( $lead_id, 'dp_service', $triage['service_label'] );
 	update_post_meta( $lead_id, 'dp_urgency', $triage['urgency'] );
+	update_post_meta( $lead_id, 'dp_partner_discount', (int) $chosen_disc );
 	update_post_meta( $lead_id, 'dp_clinic_id', (int) $clinic->ID );
 	update_post_meta( $lead_id, 'dp_contact_name', $name );
 	update_post_meta( $lead_id, 'dp_contact_phone', $phone );
@@ -2038,6 +2158,9 @@ function dp_engine01_report_html( $lead, $token ) {
 	if ( ! empty( $triage['price'] ) ) {
 		$html .= '<tr><th>Widełki orientacyjne</th><td>' . (int) $triage['price']['min'] . '–' . (int) $triage['price']['max'] . ' zł (' . esc_html( (string) ( $triage['price']['tier'] ?? '' ) ) . ')</td></tr>';
 	}
+	if ( ! empty( $dossier['partner_discount']['pct'] ) ) {
+		$html .= '<tr><th>Rabat DentPilot</th><td>' . (int) $dossier['partner_discount']['pct'] . '% na ' . esc_html( (string) ( $dossier['partner_discount']['service_label'] ?? '' ) ) . ' — do zastosowania w gabinecie (program partnerski)</td></tr>';
+	}
 	if ( ! empty( $triage['procedure'] ) ) {
 		$html .= '<tr><th>Czas / materiały</th><td>' . esc_html( (string) ( $triage['procedure']['time'] ?? '' ) ) . ' · ' . esc_html( (string) ( $triage['procedure']['materials'] ?? '' ) ) . '</td></tr>';
 	}
@@ -2281,10 +2404,15 @@ function dp_engine01_render() {
 				<p class="dp-eng-label">Pokaż gabinety według:</p>
 				<div class="dp-eng-sort-chips" id="dp-eng-sort-chips" role="group" aria-label="Sortowanie gabinetów">
 					<button type="button" class="dp-sort-chip is-active" data-sort="best" aria-pressed="true">Rekomendowane</button>
-					<button type="button" class="dp-sort-chip" data-sort="price" aria-pressed="false">Najtaniej</button>
 					<button type="button" class="dp-sort-chip" data-sort="distance" aria-pressed="false">Najbliżej</button>
 					<button type="button" class="dp-sort-chip" data-sort="slot" aria-pressed="false">Najszybszy termin</button>
 					<button type="button" class="dp-sort-chip" data-sort="nfz" aria-pressed="false">Z umową NFZ</button>
+				</div>
+				<p class="dp-eng-label">Rabat DentPilot (co najmniej):</p>
+				<div class="dp-eng-chips" id="dp-eng-disc-chips" role="group" aria-label="Filtr rabatu DentPilot">
+					<label class="dp-chip"><input type="checkbox" value="3"><span>3% taniej</span></label>
+					<label class="dp-chip"><input type="checkbox" value="5"><span>5% taniej</span></label>
+					<label class="dp-chip"><input type="checkbox" value="10"><span>10% taniej</span></label>
 				</div>
 			</div>
 			<div id="dp-eng-cabs" class="dp-eng-cabs"></div>
@@ -2463,7 +2591,7 @@ function dp_engine01_render() {
 			var FG_BASE = root.getAttribute('data-faceguide') || '';
 			var steps = root.querySelectorAll('.dp-eng-step');
 			var isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
-			var state = { media: null, result: null, cabinets: [], sort: 'best', lat: null, lon: null, city: '', cityLabel: '', session: '', qrDone: false, qrUrl: '', scenarioId: 'ogolny', scenario: null, selfChecks: [], located: false, recStats: null, hasMore: false, total: 0 };
+			var state = { media: null, result: null, cabinets: [], sort: 'best', lat: null, lon: null, city: '', cityLabel: '', session: '', qrDone: false, qrUrl: '', scenarioId: 'ogolny', scenario: null, selfChecks: [], located: false, recStats: null, hasMore: false, total: 0, discTier: 0 };
 
 			function randCode(len) {
 				var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -3916,6 +4044,7 @@ function dp_engine01_render() {
 				state.validation = v;
 				toResultBtn.disabled = true;
 				setSortChips('best');
+				resetDiscount();
 				state.hasMore = false;
 				state.total = 0;
 				var resBox = document.getElementById('dp-eng-result');
@@ -3927,6 +4056,7 @@ function dp_engine01_render() {
 				fdTriage.append('sort', state.sort);
 				fdTriage.append('limit', '5');
 				fdTriage.append('offset', '0');
+				fdTriage.append('discount', '0');
 				fetch(AJAX, { method: 'POST', body: fdTriage, credentials: 'same-origin' })
 					.then(function (r) {
 						return r.json().catch(function () { throw new Error('Nieprawidłowa odpowiedź serwera.'); })
@@ -4031,12 +4161,18 @@ function dp_engine01_render() {
 					if (c.distance !== null && c.distance !== undefined) { badges.appendChild(el('span', 'dp-eng-badge', '≈' + c.distance + ' km')); }
 					if (c.slot_days) { badges.appendChild(el('span', 'dp-eng-badge', 'termin w ciągu ' + c.slot_days + ' dni')); }
 					if (c.declared) { badges.appendChild(el('span', 'dp-eng-badge decl', 'deklaruje usługę')); }
-					if (c.partner && c.cashback > 0) { badges.appendChild(el('span', 'dp-eng-badge promo', '-' + c.cashback + '%')); }
+					if (c.discount_pct > 0) { badges.appendChild(el('span', 'dp-eng-badge promo', '-' + c.discount_pct + '%')); }
+					else if (c.partner) { badges.appendChild(el('span', 'dp-eng-badge decl', 'gabinet partnerski')); }
 					if (badges.childNodes.length) { card.appendChild(badges); }
 					if (c.address) { card.appendChild(el('p', '', c.address)); }
-					if (c.price_from !== null && c.price_from !== undefined && c.price_from > 0) {
+					if (c.price_after !== null && c.price_after !== undefined && c.price_from) {
+						card.appendChild(el('p', 'dp-eng-note', 'z rabatem DentPilot: ' + c.price_after + ' zł (od ' + c.price_from + ' zł' + (c.price_source === 'meta' || c.price_source === 'widelki' ? ', deklaracja gabinetu' : '') + ') — do potwierdzenia w gabinecie'));
+					} else if (c.price_from !== null && c.price_from !== undefined && c.price_from > 0) {
 						card.appendChild(el('p', 'dp-eng-note', 'cena gabinetu: od ' + c.price_from + ' zł' + (c.price_source === 'meta' || c.price_source === 'widelki' ? ' (deklaracja gabinetu)' : '') + ' — do potwierdzenia w gabinecie'));
 					} else if (t.price) { card.appendChild(el('p', 'dp-eng-note', 'orientacyjnie od ' + t.price.min + ' zł (widełki regionalne, do potwierdzenia w gabinecie)')); }
+					if (c.discount_pct > 0) {
+						card.appendChild(el('p', 'dp-eng-note', 'rabat DentPilot: ' + c.discount_pct + '% na ' + ((t.service_label) || 'wybraną usługę') + ' — udziela gabinet (program partnerski)'));
+					}
 					var glink = el('a', 'dp-eng-glink', 'Opinie Google ↗');
 					glink.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent((String(c.title || '') + ' ' + String(c.address || '')).trim());
 					glink.target = '_blank';
@@ -4077,7 +4213,10 @@ function dp_engine01_render() {
 					var meta = [];
 					if (c.address) { meta.push(c.address); }
 					if (c.nfz) { meta.push('NFZ'); }
-					if (c.price_from !== null && c.price_from !== undefined && c.price_from > 0) { meta.push('od ' + c.price_from + ' zł'); }
+					if (c.price_after !== null && c.price_after !== undefined && c.price_from) {
+						meta.push('po rabacie ' + c.price_after + ' zł');
+					} else if (c.price_from !== null && c.price_from !== undefined && c.price_from > 0) { meta.push('od ' + c.price_from + ' zł'); }
+					if (c.discount_pct > 0) { meta.push('rabat ' + c.discount_pct + '%'); }
 					if (c.distance !== null && c.distance !== undefined) { meta.push('≈' + c.distance + ' km'); }
 					if (c.slot_days) { meta.push('termin w ciągu ' + c.slot_days + ' dni'); }
 					if (meta.length) { btn.appendChild(el('span', 'dp-clinic-opt-meta', meta.join(' · '))); }
@@ -4136,12 +4275,17 @@ function dp_engine01_render() {
 				fd.append('sort', sort || 'best');
 				fd.append('limit', String(limit || 5));
 				fd.append('offset', String(offset || 0));
+				fd.append('discount', String(state.discTier || 0));
 				return fetch(AJAX, { method: 'POST', body: fd, credentials: 'same-origin' })
 					.then(function (r) { return r.json(); })
 					.then(function (j) {
 						if (!j || !j.success || !j.data) { throw new Error('Nie udało się pobrać listy gabinetów.'); }
 						return j.data;
 					});
+			}
+			function resetDiscount() {
+				state.discTier = 0;
+				Array.prototype.forEach.call(document.querySelectorAll('#dp-eng-disc-chips input[type="checkbox"]'), function (cb) { cb.checked = false; });
 			}
 			function setSortChips(val) {
 				state.sort = val;
@@ -4198,6 +4342,20 @@ function dp_engine01_render() {
 						})
 						.catch(function (e) { document.getElementById('dp-eng-cabs-notice').textContent = (e && e.message) || 'Nie udało się doładować gabinetów.'; })
 						.then(function () { moreBtn.disabled = false; updateMoreBtn(); });
+				});
+			}
+			/* E4.5: filtr rabatu DentPilot — „co najmniej” wybrany próg (min z zaznaczonych) */
+			var discChips = document.getElementById('dp-eng-disc-chips');
+			if (discChips) {
+				discChips.addEventListener('change', function () {
+					var tier = 0;
+					Array.prototype.forEach.call(discChips.querySelectorAll('input[type="checkbox"]'), function (cb) {
+						if (!cb.checked) { return; }
+						var v = parseInt(cb.value, 10) || 0;
+						if (v > 0 && (tier === 0 || v < tier)) { tier = v; }
+					});
+					state.discTier = tier;
+					refetchCabinets();
 				});
 			}
 			document.getElementById('dp-eng-clinic').addEventListener('change', function () { markClinicOpts(); highlightSel(); });
