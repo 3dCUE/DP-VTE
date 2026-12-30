@@ -32,7 +32,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 if ( ! defined( 'DP_ENGINE01_VERSION' ) ) {
-	define( 'DP_ENGINE01_VERSION', '0.7' );
+	define( 'DP_ENGINE01_VERSION', '0.7.2' );
 }
 
 /* -------------------------------------------------------------------------
@@ -1693,7 +1693,7 @@ function dp_engine01_ajax_submit() {
 	$city_label = ( $term && ! is_wp_error( $term ) ) ? $term->name : $in['city'];
 
 	$source = isset( $meta['source'] ) ? sanitize_key( $meta['source'] ) : 'browser';
-	if ( ! in_array( $source, array( 'browser', 'native', 'upload' ), true ) ) {
+	if ( ! in_array( $source, array( 'browser', 'upload' ), true ) ) {
 		$source = 'browser';
 	}
 	$duration = isset( $meta['duration'] ) ? round( (float) $meta['duration'], 2 ) : null;
@@ -2235,8 +2235,8 @@ function dp_engine01_render() {
 
 			<div class="dp-eng-rec-actions" id="dp-eng-rec-actions">
 				<button type="button" class="dp-eng-btn" id="dp-eng-rec-start">Nagraj film (tylna kamera + lampa)</button>
-				<label class="dp-eng-btn2 dp-eng-file">Użyj aparatu telefonu (macro/4K)<input type="file" accept="video/*" capture="environment" data-video-file="native" hidden></label>
 			</div>
+			<p class="dp-eng-note" id="dp-eng-light-note">Lampa błyskowa świeci jasno i może podrażnić oczy — możesz przymknąć oczy na czas nagrywania.</p>
 
 			<div class="dp-eng-rec-stage" id="dp-eng-rec-stage" hidden>
 				<div class="dp-eng-video-wrap">
@@ -2358,9 +2358,13 @@ function dp_engine01_render() {
 		.dp-eng-qc{font-size:13px;margin:8px 0;color:#64748b}
 		.dp-eng-qc.ok{color:#166534}
 		.dp-eng-qc.warn{color:#92400e}
-		.dp-eng-validation{font-size:13px;margin:6px 0}
+		.dp-eng-validation{font-size:13px;margin:10px 0 18px}
 		.dp-eng-validation .v-ok{color:#166534}
 		.dp-eng-validation .v-bad{color:#b91c1c;font-weight:700}
+		.dp-eng-validation .dp-eng-check{margin:0 0 12px;padding:4px 0}
+		.dp-eng-validation .dp-eng-check:last-child{margin-bottom:4px}
+		.dp-eng-validation .dp-eng-note{margin:12px 0 8px}
+		#dp-eng-retake{display:block;width:100%;margin:14px 0 20px}
 		.dp-eng-btn{background:#0284c7;color:#fff;border:0;border-radius:10px;padding:14px 18px;font-weight:700;font-size:16px;cursor:pointer;min-height:48px}
 		.dp-eng-btn:hover{background:#0369a1}
 		.dp-eng-btn[disabled]{opacity:.5;cursor:not-allowed}
@@ -3142,7 +3146,7 @@ function dp_engine01_render() {
 			function startRec() {
 				var msg = document.getElementById('dp-eng-rec-msg');
 				if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
-					msg.textContent = 'Ta przeglądarka nie nagrywa w przeglądarce — użyj „Użyj aparatu telefonu” lub wgraj plik wideo.';
+					msg.textContent = 'Ta przeglądarka nie nagrywa w przeglądarce — na telefonie spróbuj w innej przeglądarce, na komputerze wgraj plik wideo.';
 					return;
 				}
 				stopCapture('reset');
@@ -3189,7 +3193,7 @@ function dp_engine01_render() {
 						/* v0.5: 8 Mbps — więcej detalu na zębach i dziąsłach */
 						rec.recorder = mime ? new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8000000 }) : new MediaRecorder(stream);
 					} catch (e) {
-						msg.textContent = 'Nie udało się uruchomić nagrywania — użyj „Użyj aparatu telefonu”.';
+						msg.textContent = 'Nie udało się uruchomić nagrywania — spróbuj ponownie lub wgraj plik wideo.';
 						stopStream();
 						hideStage();
 						document.getElementById('dp-eng-rec-actions').hidden = false;
@@ -3200,12 +3204,12 @@ function dp_engine01_render() {
 					rec.recorder.onstop = function () { onRecStop(); };
 					msg.textContent = '';
 					/* v0.6: spokojna zapowiedź — czekamy aż lektor skończy, dopiero potem start nagrywania */
-					speak('Za chwilę zaczniemy nagrywanie. Kamera jest z tyłu telefonu, po przeciwnej stronie niż ekran. Skieruj tyłem telefonu na usta, około dwudziestu pięciu centymetrów od twarzy.', function () {
+					speak('Za chwilę zaczniemy nagrywanie. Kamera jest z tyłu telefonu, po przeciwnej stronie niż ekran. Skieruj tyłem telefonu na usta, około dwudziestu pięciu centymetrów od twarzy. Uwaga: lampa świeci jasno i może podrażnić oczy — możesz je przymknąć na czas nagrywania.', function () {
 						if (!rec.stream) { return; }
 						rec.timers.push(setTimeout(beginCapture, 1500));
 					});
 				}).catch(function () {
-					msg.textContent = 'Brak dostępu do tylnej kamery lub brak zgody. Użyj „Użyj aparatu telefonu” albo wgraj plik wideo.';
+					msg.textContent = 'Brak dostępu do tylnej kamery lub brak zgody. Na telefonie zezwól na kamerę i spróbuj ponownie, albo wgraj plik wideo.';
 				});
 			}
 			function beginCapture() {
@@ -3362,9 +3366,6 @@ function dp_engine01_render() {
 					var f = inp.files && inp.files[0];
 					if (!f) { return; }
 					var src = inp.getAttribute('data-video-file') || 'upload';
-					if (src === 'native') {
-						speak('Nagraj spokojnie około trzydziestu do czterdziestu sekund. Trzymaj telefon około dwudziestu pięciu centymetrów od ust i pokazuj to, co mówią wskazówki.');
-					}
 					processVideo(f, src);
 					inp.value = '';
 				});

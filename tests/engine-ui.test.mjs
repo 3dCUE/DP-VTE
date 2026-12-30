@@ -16,7 +16,7 @@ function forbidden(needle, label) {
 }
 
 // Wersja i shortcode
-must("'0.7'", 'wersja 0.7');
+must("'0.7.2'", 'wersja 0.7.2');
 must("add_shortcode( 'dentpilot_analiza_ai'");
 must("id=\"dp-eng-open\"");
 
@@ -54,6 +54,14 @@ forbidden('25 * MB_IN_BYTES', 'limit wideo podniesiony do 60 MB (filtr)');
 ['dp_engine01_dedupe_rows', 'dp_engine01_base_title', 'dp_engine01_address_key', 'dp_engine01_prices_from_content', 'data-sort=\"price\"', '>Najtaniej<', 'dp-eng-cabs-more', 'Załaduj więcej wyników', 'has_more', 'hasMore', 'price_from', 'cena gabinetu: od', 'cabinetsRequest', 'updateMoreBtn'].forEach((s) => must(s));
 forbidden('name=\"nfz\"', 'v0.7: checkbox NFZ usunięty z wywiadu (zostaje chip w wynikach)');
 must('getSettings().facingMode', 'wykrywanie kamery przedniej/tylnej');
+
+// v0.7.2: bez przycisku „Użyj aparatu telefonu (macro/4K)”, odstępy po nagraniu, ostrzeżenie o świetle lampy
+forbidden('data-video-file="native"', 'v0.7.2: usunięty przycisk aparatu systemowego');
+forbidden('Użyj aparatu telefonu', 'v0.7.2: brak odwołań do usuniętej opcji');
+must('dp-eng-light-note', 'notka o świetle lampy');
+must('podrażnić oczy', 'ostrzeżenie o świetle (lektor + notka)');
+must('margin:0 0 12px;padding:4px 0', 'większe odstępy między checkboxami samooceny');
+must('14px 0 20px', 'odstęp nad/pod przyciskiem „Nagraj ponownie”');
 
 // Overlay (czyste okno badania)
 ['id="dp-eng"', 'id="dp-eng-close"', 'dp-eng-lock', 'aria-label="Zamknij badanie"'].forEach((s) => must(s));
