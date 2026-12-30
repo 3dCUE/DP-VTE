@@ -86,6 +86,8 @@ function forbidden(src, needle, label) {
   ["'dp_services_declared'", "'dp_equipment'", "'dp_slot_days'"].forEach((x) => must(a, x));
   /* E4.5: kolumna + przełącznik programu partnerskiego */
   ['Program partnerski', "'dp_partner'", 'dp_partner_toggle'].forEach((x) => must(a, x));
+  /* v0.9.1: wyraźne przyciski akceptacji + odporny handler (ta sama osoba / brak maila) */
+  ['Akceptuj zgłoszenie', 'button-primary', 'existing_owner !==', 'Brak e-maila w zgłoszeniu', 'właściciel już przypisany'].forEach((x) => must(a, x));
 }
 
 console.log('Testy E2 (panel, PWA, formularz, whitelista meta) przeszły pomyślnie.');

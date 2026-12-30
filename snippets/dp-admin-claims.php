@@ -2,6 +2,9 @@
 /**
  * DP-ADMIN-CLAIMS: Kolumna, filtr i akcje akceptacji/odrzucenia zgłoszeń przejęcia
  * Status docelowy: ACTIVE
+ * v0.9.1 (2026-12-29): wyraźne przyciski „Akceptuj zgłoszenie”/„Odrzuć” (nie polegamy na CSS row-actions),
+ *   odporny handler approve (konflikt tylko przy INNYM właścicielu; ta sama osoba / brak e-maila nie blokują zmian),
+ *   diagnostyka w kolumnie (właściciel, brak e-maila w zgłoszeniu).
  */
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -45,6 +48,7 @@ function dp_admin_claims_column_content( $column, $post_id ) {
 	$email           = sanitize_email( get_post_meta( $post_id, 'pending_owner_email', true ) );
 	$date            = get_post_meta( $post_id, 'dp_claim_requested_at', true );
 	$pending_changes = get_post_meta( $post_id, 'dp_pending_changes_json', true );
+	$owner_email     = sanitize_email( get_post_meta( $post_id, 'owner_email', true ) );
 
 	if ( $status !== 'pending_review' ) {
 		if ( $status === 'approved' ) {
@@ -67,8 +71,15 @@ function dp_admin_claims_column_content( $column, $post_id ) {
 	if ( ! empty( $pending_changes ) && $pending_changes !== '[]' ) {
 		echo '<br><small style="color:#2271b1;">+ proponowane zmiany danych</small>';
 	}
+	if ( $owner_email !== '' ) {
+		echo '<br><small>właściciel: <code>' . esc_html( $owner_email ) . '</code></small>';
+	}
+	if ( ! is_email( $email ) ) {
+		echo '<br><small style="color:#b32d2e;">Brak e-maila w zgłoszeniu — akceptacja zastosuje zmiany bez przypisania właściciela.</small>';
+	}
 
-	if ( current_user_can( 'edit_post', $post_id ) && is_email( $email ) ) {
+	/* v0.9.1: zawsze widoczne przyciski (nie polegamy na CSS row-actions) */
+	if ( current_user_can( 'edit_post', $post_id ) ) {
 		$approve_url = wp_nonce_url(
 			add_query_arg(
 				array(
@@ -92,9 +103,9 @@ function dp_admin_claims_column_content( $column, $post_id ) {
 			'dp_claim_action_' . $post_id
 		);
 
-		echo '<br><span class="row-actions visible">';
-		echo '<span class="approve"><a href="' . esc_url( $approve_url ) . '">Akceptuj</a> | </span>';
-		echo '<span class="trash"><a href="' . esc_url( $reject_url ) . '">Odrzuć</a></span>';
+		echo '<br><span style="display:inline-flex;gap:6px;margin-top:4px;flex-wrap:wrap;">';
+		echo '<a class="button button-small button-primary" href="' . esc_url( $approve_url ) . '">Akceptuj zgłoszenie</a>';
+		echo '<a class="button button-small" href="' . esc_url( $reject_url ) . '">Odrzuć</a>';
 		echo '</span>';
 	}
 }
@@ -188,12 +199,16 @@ function dp_admin_claims_handle_action() {
 	);
 
 	if ( $op === 'approve' ) {
-		if ( $existing_owner ) {
-			set_transient( $notice_key, array( 'type' => 'warning', 'msg' => 'Placówka #' . $post_id . ' ma już przypisanego właściciela (' . $existing_owner . '). Nie nadpisano owner_email.' ), 60 );
-		} elseif ( ! is_email( $pending_email ) ) {
-			set_transient( $notice_key, array( 'type' => 'warning', 'msg' => 'Brak poprawnego pending_owner_email dla placówki #' . $post_id . '.' ), 60 );
+		/* v0.9.1: akceptacja odporna — konflikt tylko gdy istnieje INNY właściciel; ta sama osoba / brak e-maila nie blokują zmian */
+		$conflict = ( $existing_owner !== '' && is_email( $pending_email ) && strtolower( $existing_owner ) !== strtolower( $pending_email ) );
+		if ( $conflict ) {
+			set_transient( $notice_key, array( 'type' => 'warning', 'msg' => 'Placówka #' . $post_id . ' ma już przypisanego właściciela (' . $existing_owner . '). Nie nadpisano owner_email — najpierw rozstrzygnij konflikt.' ), 60 );
 		} else {
-			update_post_meta( $post_id, 'owner_email', $pending_email );
+			$assigned = '';
+			if ( $existing_owner === '' && is_email( $pending_email ) ) {
+				update_post_meta( $post_id, 'owner_email', $pending_email );
+				$assigned = $pending_email;
+			}
 
 			$raw_pending_changes = get_post_meta( $post_id, 'dp_pending_changes_json', true );
 			$applied_count       = 0;
@@ -216,7 +231,17 @@ function dp_admin_claims_handle_action() {
 			update_post_meta( $post_id, 'dp_claim_reviewed_by', get_current_user_id() );
 
 			$extra = $applied_count > 0 ? ' (zastosowano zmian: ' . $applied_count . ')' : '';
-			set_transient( $notice_key, array( 'type' => 'updated', 'msg' => 'Zaakceptowano zgłoszenie przejęcia i przypisano owner_email: ' . $pending_email . $extra ), 60 );
+			if ( $assigned !== '' ) {
+				$msg  = 'Zaakceptowano zgłoszenie przejęcia i przypisano owner_email: ' . $assigned . $extra;
+				$type = 'updated';
+			} elseif ( $existing_owner !== '' ) {
+				$msg  = 'Zaakceptowano zgłoszenie — właściciel już przypisany (' . $existing_owner . '), zmiany zastosowane' . $extra . '.';
+				$type = 'updated';
+			} else {
+				$msg  = 'Zaakceptowano zmiany, ale nie przypisano właściciela (brak poprawnego e-maila w zgłoszeniu)' . $extra . '.';
+				$type = 'warning';
+			}
+			set_transient( $notice_key, array( 'type' => $type, 'msg' => $msg ), 60 );
 		}
 	} elseif ( $op === 'reject' ) {
 		delete_post_meta( $post_id, 'pending_owner_email' );

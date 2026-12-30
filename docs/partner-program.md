@@ -23,6 +23,12 @@ Rabat jest **wyłączany automatycznie**, gdy `dp_partner != 1` (wyłączenie pr
 - Karta gabinetu: badge `-X%` (lub „gabinet partnerski” gdy partner bez rabatu), „**z rabatem DentPilot: X zł (od Y zł)**” albo „rabat X% na [usługa] — udziela gabinet (program partnerski)”.
 - Dossier: `partner_discount: {pct, service_label}` + meta `dp_partner_discount`; raport HTML i panel (`DP-PANEL-01`) pokazują: „**Rabat DentPilot: X% na [usługa]** — do zastosowania w gabinecie (pacjent przyszedł z DentPilot)”.
 
+## 3a. Moderacja zgłoszeń przejęcia (`DP-ADMIN-CLAIMS` v0.9.1)
+- Na liście placówek (kolumna „Zgłoszenie przejęcia”) przy statusie `pending_review` są **zawsze widoczne przyciski**: „Akceptuj zgłoszenie” (primary) i „Odrzuć” — nie polegamy na `row-actions` (CSS motywów bywa kapryśny).
+- Kolumna pokazuje diagnostykę: e-mail zgłaszającego, datę, „+ proponowane zmiany danych”, obecnego `owner_email` (jeśli jest) oraz ostrzeżenie „Brak e-maila w zgłoszeniu — akceptacja zastosuje zmiany bez przypisania właściciela”.
+- Handler `approve`: **konflikt tylko wtedy, gdy istnieje INNY właściciel** (`owner_email` różny od zgłoszonego); ta sama osoba (ten sam e-mail) lub brak e-maila **nie blokują** zastosowania oczekujących zmian (wcześniej każdy ustawiony `owner_email` blokował akceptację). Komunikat po akcji podaje, co zastosowano (liczba pól) i czy przypisano właściciela.
+- Uwaga: „E-mail użyty do weryfikacji” w formularzu to **e-mail osoby zarządzającej wizytówką** (po akceptacji staje się `owner_email`), nie e-mail „gabinetu”.
+
 ## 4. Regulamin / zgodność — checklista (poza kodem)
 1. **Jawne oznaczenie** gabinetów partnerskich (badge na karcie) + opublikowane kryteria rankingu (usługa, odległość, NFZ, termin, rabat) — wymóg przejrzystości (UOKiK).
 2. **Regulamin programu partnerskiego:** warunki abonamentu (99/199 zł/mies.), progi rabatu (3/5/10%), obowiązek honorowania rabatu dla pacjentów z dossier DentPilot, sposób weryfikacji (dossier w panelu gabinetu), reklamacje, zawieszenie/wyłączenie partnera.

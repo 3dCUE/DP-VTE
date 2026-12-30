@@ -6,6 +6,13 @@
 - **Po podmianie `DP-PWA-01` v1.1 (test live 2026-12-29):** `/manifest.webmanifest` → **200** `application/manifest+json`, `/sw.js` → **200** `application/javascript`, `/dp-icon.svg` → **200** `image/svg+xml` — **PWA działa**.
 - **`DP-SEC-04` v2:** dodane `header_remove( 'X-Powered-By' )` (`send_headers` priorytet 0 + `admin_init`) — usunięcie `X-Powered-By: PHP/8.5` z nagłówków (do wgrania; po wgraniu sprawdzić live). Uwaga: nagłówek `Server: Apache` wymaga zmiany `ServerTokens Prod` w konfiguracji Apache (poza PHP).
 
+## 2026-12-29 — v0.9.1 (`DP-ADMIN-CLAIMS`): przyciski akceptacji zgłoszeń + odporny handler
+- **Usterka z testu E4.5:** po zapisie formularza gabinetu (rabat 10% higienizacja) zgłoszenie utknęło w `pending_review` — admin nie mógł go zaakceptować (widział tylko „Odrzuć”/kosz), więc rabat nie trafiał do wizytówki.
+- **Poprawka (`DP-ADMIN-CLAIMS` v0.9.1):** przy `pending_review` **zawsze** renderowane przyciski `Akceptuj zgłoszenie` (button-primary) + `Odrzuć` (koniec z linkami w `row-actions`); kolumna pokazuje też `owner_email` (jeśli ustawiony) i ostrzega „Brak e-maila w zgłoszeniu…”.
+- **Handler `approve`:** konflikt tylko gdy istnieje **inny** właściciel (`owner_email` ≠ zgłoszony e-mail) — ta sama osoba lub brak e-maila nie blokują już zastosowania `dp_pending_changes_json` (wcześniej dowolny `owner_email` blokował akceptację); komunikaty mówią, ile pól zastosowano i czy przypisano właściciela.
+- **Walidacja:** `php -l` OK, `tests/engine-rules.php` **112/112**, `tests/e2-snippets.test.mjs` — nowe must: `Akceptuj zgłoszenie`, `button-primary`, `existing_owner !==`, `Brak e-maila w zgłoszeniu`, `właściciel już przypisany`.
+- **Do wgrania:** `DP-ADMIN-CLAIMS` (tylko ten snippet) + purge xSpeed → ponowna akceptacja zgłoszenia 2THCLINIC → `git push origin main`.
+
 ## 2026-12-29 — v0.9 (E4.5) Program partnerski: rabaty 3/5/10% per zabieg + filtr w wynikach
 - **Model:** jednolity abonament (99 lub 199 zł/mies. — rozliczany poza WP); w kodzie flaga `dp_partner` (meta placówki) + rabaty per zabieg w `cennik_widelki` (`{service,min,max,discount}`, `discount ∈ {0,3,5,10}`). Szczegóły: **`docs/partner-program.md`**.
 - **Krok 1 (`DP-FORM-01`, `DP-SEC-01`, `DP-ADMIN-CLAIMS`):** select „Rabat DentPilot” (bez/3/5/10%) przy każdym zabiegu w formularzu gabinetu; walidacja i zapis `discount` w `cennik_widelki`; w adminie kolumna **„Program partnerski”** z przełącznikiem `dp_partner` (nonce, `admin_post`-owy link „włącz/wyłącz program”).
