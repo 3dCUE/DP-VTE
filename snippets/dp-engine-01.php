@@ -32,7 +32,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 if ( ! defined( 'DP_ENGINE01_VERSION' ) ) {
-	define( 'DP_ENGINE01_VERSION', '0.7.2' );
+	define( 'DP_ENGINE01_VERSION', '0.8' );
 }
 
 /* -------------------------------------------------------------------------
@@ -2091,6 +2091,8 @@ add_shortcode( 'dentpilot_analiza_ai', 'dp_engine01_render' );
 function dp_engine01_render() {
 	$nonce = wp_create_nonce( 'dp_engine01_triage' );
 	$ajax  = admin_url( 'admin-ajax.php' );
+	/* v0.8 (E3-G): self-hostowane pliki asystenta kadru (MediaPipe Tasks Vision + Face Landmarker) */
+	$fg_base = trailingslashit( (string) apply_filters( 'dp_engine01_faceguide_base', content_url( '/uploads/dp-models/faceguide/1/' ) ) );
 	$chip_sym = array(
 		'bol_zeba'        => 'Ból zęba',
 		'kanalowe_ropien' => 'Kanałowe / ropień',
@@ -2118,7 +2120,7 @@ function dp_engine01_render() {
 	<p class="dp-eng-launch-note">Wstępna kwalifikacja stomatologiczna — <strong>nie diagnoza, nie porada medyczna</strong>. Najlepiej działa na telefonie (krótkie nagranie kamerą).</p>
 </div>
 
-<div class="dp-eng" id="dp-eng" hidden data-ajax="<?php echo esc_url( $ajax ); ?>" data-nonce="<?php echo esc_attr( $nonce ); ?>">
+<div class="dp-eng" id="dp-eng" hidden data-ajax="<?php echo esc_url( $ajax ); ?>" data-nonce="<?php echo esc_attr( $nonce ); ?>" data-faceguide="<?php echo esc_url( $fg_base ); ?>">
 	<div class="dp-eng-bar">
 		<strong>Wstępna kwalifikacja stomatologiczna</strong>
 		<button type="button" class="dp-eng-x" id="dp-eng-close" aria-label="Zamknij badanie">✕</button>
@@ -2440,6 +2442,7 @@ function dp_engine01_render() {
 			var launch = document.getElementById('dp-eng-open');
 			var AJAX = root.getAttribute('data-ajax');
 			var NONCE = root.getAttribute('data-nonce');
+			var FG_BASE = root.getAttribute('data-faceguide') || '';
 			var steps = root.querySelectorAll('.dp-eng-step');
 			var isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
 			var state = { media: null, result: null, cabinets: [], sort: 'best', lat: null, lon: null, city: '', cityLabel: '', session: '', qrDone: false, qrUrl: '', scenarioId: 'ogolny', scenario: null, selfChecks: [], located: false, recStats: null, hasMore: false, total: 0 };
@@ -2493,6 +2496,61 @@ function dp_engine01_render() {
 				return { brightness: Math.round(brightness), sharpness: Math.round(sharpness), issues: issues, ok: issues.length === 0 };
 			}
 			/* DP-QC-END */
+
+			/* DP-GUIDE-START */
+			/* v0.8 (E3-G): czysta ocena kadru z markerów twarzy (MediaPipe Face Mesh 478 pkt) + metryk zębów.
+			   landmarks: tablica {x,y} (0..1) lub null; stats: { luma, toothRatio }; zwraca { state, msg, ok }. */
+			function dpGuideEval(landmarks, stats, elapsedMs) {
+				var st = stats || {};
+				var el = (typeof elapsedMs === 'number') ? elapsedMs : 0;
+				var lm = (landmarks && landmarks.length > 300) ? landmarks : null;
+				var hasTeeth = (typeof st.toothRatio === 'number') && st.toothRatio >= 0.12;
+				if (!lm) {
+					if (typeof st.luma === 'number' && st.luma < 45) {
+						return { state: 'dark', msg: 'Jest ciemno. Włącz lampę lub obróć się w stronę światła.', ok: false };
+					}
+					if (hasTeeth) {
+						return { state: 'ok_close', msg: 'Dobrze — trzymaj tak.', ok: true };
+					}
+					if (el > 6000) {
+						return { state: 'no_face', msg: 'Nie widzę zębów w kadrze. Przesuń telefon tak, aby usta były w środku.', ok: false };
+					}
+					return { state: 'no_face', msg: 'Skieruj telefon na usta, około czterdziestu centymetrów od twarzy.', ok: false };
+				}
+				var mL = lm[61], mR = lm[291], up = lm[13], dn = lm[14];
+				if (!mL || !mR || !up || !dn) {
+					return { state: 'no_face', msg: 'Skieruj telefon na usta.', ok: false };
+				}
+				var minX = 1, maxX = 0, minY = 1, maxY = 0;
+				for (var i = 0; i < lm.length; i++) {
+					var px = lm[i].x, py = lm[i].y;
+					if (px < minX) { minX = px; }
+					if (px > maxX) { maxX = px; }
+					if (py < minY) { minY = py; }
+					if (py > maxY) { maxY = py; }
+				}
+				/* twarz ucięta przy krawędzi kadru → markery tracą twarz; jeśli zęby już w kadrze — OK */
+				if (minX < 0.015 || maxX > 0.985 || minY < 0.015 || maxY > 0.985) {
+					if (hasTeeth) {
+						return { state: 'ok_close', msg: 'Dobrze — trzymaj tak.', ok: true };
+					}
+					return { state: 'too_close', msg: 'Odsuń trochę telefon od twarzy.', ok: false };
+				}
+				var mw = Math.abs(mR.x - mL.x);
+				var cx = (mL.x + mR.x) / 2;
+				var cy = (up.y + dn.y) / 2;
+				var dx = cx - 0.5;
+				var dy = cy - 0.5;
+				if (dx < -0.12) { return { state: 'move_left', msg: 'Przesuń telefon w lewo.', ok: false }; }
+				if (dx > 0.12) { return { state: 'move_right', msg: 'Przesuń telefon w prawo.', ok: false }; }
+				if (dy < -0.12) { return { state: 'move_up', msg: 'Podnieś telefon wyżej.', ok: false }; }
+				if (dy > 0.12) { return { state: 'move_down', msg: 'Opuść telefon niżej.', ok: false }; }
+				var openRatio = (mw > 0.001) ? (Math.abs(dn.y - up.y) / mw) : 0;
+				if (openRatio < 0.12) { return { state: 'open_mouth', msg: 'Otwórz usta.', ok: false }; }
+				if (mw < 0.09) { return { state: 'closer', msg: 'Przybliż trochę telefon do ust.', ok: false }; }
+				return { state: 'ok', msg: 'Dobrze — trzymaj tak.', ok: true };
+			}
+			/* DP-GUIDE-END */
 
 			function qcLabel(code) {
 				var map = { ciemne: 'zbyt ciemne', przeswietlone: 'prześwietlone', nieostre: 'nieostre', rozdzielczosc: 'za niska rozdzielczość', brak_danych: 'brak danych', nieczytelne: 'nieczytelne', za_krotkie: 'za krótkie', fazy: 'nie wszystkie fazy' };
@@ -2812,6 +2870,102 @@ function dp_engine01_render() {
 				speechQ = [];
 				speechBusy = false;
 				try { if (window.speechSynthesis) { speechSynthesis.cancel(); } } catch (e) {}
+			}
+			/* v0.8 (E3-G): asystent kadru — leniwe ładowanie Face Landmarkera (self-host, bez CDN, obraz nie opuszcza telefonu) */
+			var fg = { state: 'idle', landmarker: null, lastRun: 0, lastVideoTime: -1, lastEval: null, okSince: 0, lastCue: 0 };
+			function loadFaceGuide() {
+				if (fg.state === 'ready' || fg.state === 'loading' || fg.state === 'off') { return; }
+				if (!FG_BASE || !window.WebAssembly || !window.fetch) { fg.state = 'off'; return; }
+				fg.state = 'loading';
+				var modRef = null;
+				var make = function (fileset, delegate) {
+					return modRef.FaceLandmarker.createFromOptions(fileset, {
+						baseOptions: { modelAssetPath: FG_BASE + 'face_landmarker.task', delegate: delegate },
+						runningMode: 'VIDEO',
+						numFaces: 1,
+						outputFaceBlendshapes: false,
+						outputFacialTransformationMatrixes: false
+					});
+				};
+				import(FG_BASE + 'vision_bundle.mjs').then(function (mod) {
+					modRef = mod;
+					return mod.FilesetResolver.forVisionTasks(FG_BASE + 'wasm');
+				}).then(function (fileset) {
+					return make(fileset, 'GPU').catch(function () { return make(fileset, 'CPU'); });
+				}).then(function (lm) {
+					fg.landmarker = lm;
+					fg.state = 'ready';
+				}).catch(function () { fg.state = 'off'; });
+			}
+			var fgCv = null;
+			function guideStats(live) {
+				if (!fgCv) { fgCv = document.createElement('canvas'); fgCv.width = 64; fgCv.height = 36; }
+				var ctx = fgCv.getContext('2d');
+				try { ctx.drawImage(live, 0, 0, 64, 36); } catch (e) { return null; }
+				var d;
+				try { d = ctx.getImageData(0, 0, 64, 36).data; } catch (e) { return null; }
+				var n = 64 * 36, sum = 0, cTooth = 0, cCount = 0;
+				for (var i = 0, p = 0; i < n; i++, p += 4) {
+					var r = d[p], g = d[p + 1], b = d[p + 2];
+					var l = 0.299 * r + 0.587 * g + 0.114 * b;
+					sum += l;
+					var xi = i % 64, yi = Math.floor(i / 64);
+					if (xi >= 12 && xi < 52 && yi >= 7 && yi < 29) {
+						cCount++;
+						var mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+						var sat = mx ? (mx - mn) / mx : 0;
+						if (l > 140 && sat < 0.28) { cTooth++; }
+					}
+				}
+				return { luma: sum / n, toothRatio: cCount ? cTooth / cCount : 0 };
+			}
+			function faceGuideTick(now) {
+				if (fg.state !== 'ready' || !fg.landmarker) { return null; }
+				var live = document.getElementById('dp-eng-live');
+				if (!live || !live.videoWidth) { return null; }
+				if (now - fg.lastRun < 350) { return fg.lastEval; }
+				fg.lastRun = now;
+				var lms = null;
+				try {
+					if (live.currentTime !== fg.lastVideoTime) {
+						fg.lastVideoTime = live.currentTime;
+						var res = fg.landmarker.detectForVideo(live, now);
+						lms = (res && res.faceLandmarks && res.faceLandmarks.length) ? res.faceLandmarks[0] : null;
+					}
+				} catch (e) { lms = null; }
+				var stats = guideStats(live);
+				fg.lastEval = dpGuideEval(lms, stats || {}, rec.capturing ? (Date.now() - rec.startAt) : 0);
+				return fg.lastEval;
+			}
+			/* v0.8: faza „Ustawienie kadru” — prowadzimy głosem; po ~1,2 s stabilnego OK start nagrywania */
+			function preRoll(startedAt) {
+				if (!rec.stream || rec.capturing) { return; }
+				var now = Date.now();
+				var t0 = startedAt || now;
+				var elapsed = now - t0;
+				var ev = (fg.state === 'ready') ? faceGuideTick(now) : null;
+				if (ev) {
+					showCue(ev.msg);
+					if (ev.ok) {
+						if (!fg.okSince) { fg.okSince = now; vibrate(60); }
+						if (now - fg.okSince >= 1200) {
+							fg.okSince = 0;
+							beginCapture();
+							return;
+						}
+					} else {
+						fg.okSince = 0;
+						if (!speechBusy && !speechQ.length && (now - fg.lastCue > 3200)) {
+							fg.lastCue = now;
+							speak(ev.msg);
+						}
+					}
+					if (elapsed > 15000) { beginCapture(); return; }
+				} else if (elapsed > 3500 || fg.state === 'off') {
+					beginCapture();
+					return;
+				}
+				rec.timers.push(setTimeout(function () { preRoll(t0); }, 420));
 			}
 			function vibrate(pattern) {
 				try { if (navigator.vibrate) { navigator.vibrate(pattern); } } catch (e) {}
@@ -3203,10 +3357,11 @@ function dp_engine01_render() {
 					rec.recorder.ondataavailable = function (e) { if (e.data && e.data.size) { rec.chunks.push(e.data); } };
 					rec.recorder.onstop = function () { onRecStop(); };
 					msg.textContent = '';
-					/* v0.6: spokojna zapowiedź — czekamy aż lektor skończy, dopiero potem start nagrywania */
+					/* v0.8: ładujemy asystenta kadru równolegle z zapowiedzią; po zapowiedzi faza „Ustawienie kadru” */
+					loadFaceGuide();
 					speak('Za chwilę zaczniemy nagrywanie. Kamera jest z tyłu telefonu, po przeciwnej stronie niż ekran. Skieruj tyłem telefonu na usta, około dwudziestu pięciu centymetrów od twarzy. Uwaga: lampa świeci jasno i może podrażnić oczy — możesz je przymknąć na czas nagrywania.', function () {
 						if (!rec.stream) { return; }
-						rec.timers.push(setTimeout(beginCapture, 1500));
+						rec.timers.push(setTimeout(function () { preRoll(0); }, 700));
 					});
 				}).catch(function () {
 					msg.textContent = 'Brak dostępu do tylnej kamery lub brak zgody. Na telefonie zezwól na kamerę i spróbuj ponownie, albo wgraj plik wideo.';
@@ -3219,6 +3374,9 @@ function dp_engine01_render() {
 				rec.endSaid = false;
 				rec.startAt = Date.now();
 				rec.lastHint = 0;
+				fg.okSince = 0;
+				fg.lastEval = null;
+				fg.lastVideoTime = -1;
 				state.recStats = { samples: 0, lightBad: 0, sharpBad: 0, frameBad: 0, lightSum: 0, sharpSum: 0, frameSum: 0 };
 				vibrate(80);
 				var sc = state.scenario || SCENARIOS.ogolny;
@@ -3336,9 +3494,18 @@ function dp_engine01_render() {
 					state.recStats.sharpSum += sharp;
 					state.recStats.frameSum += toothRatio;
 				}
-				/* v0.6: podpowiedź tylko gdy lektor nic nie mówi i minęło 6 s — nigdy nie przerywamy polecenia scenariusza */
+				/* v0.8: najpierw asystent kadru (markery twarzy), potem fallback na metryki zębów */
 				if (speechBusy || speechQ.length > 0) { return; }
 				if (now - rec.lastHint < 6000) { return; }
+				if (fg.state === 'ready') {
+					var fgev = faceGuideTick(now);
+					if (fgev) {
+						if (fgev.ok) { return; }
+						rec.lastHint = now;
+						speak(fgev.msg);
+						return;
+					}
+				}
 				if (luma < 45) { rec.lastHint = now; speak('Jest ciemno. Włącz lampę lub obróć się w stronę światła.'); }
 				else if (luma > 215) { rec.lastHint = now; speak('Jest za jasno. Odsuń się od okna.'); }
 				else if (!sharpOk) { rec.lastHint = now; speak('Obraz jest rozmyty. Przytrzymaj telefon nieruchomo.'); }

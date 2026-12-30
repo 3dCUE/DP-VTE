@@ -1,0 +1,7 @@
+AddType application/javascript .mjs
+AddType application/wasm .wasm
+<IfModule mod_headers.c>
+  <FilesMatch "\.(mjs|js|wasm|task)$">
+    Header set Cache-Control "public, max-age=2592000"
+  </FilesMatch>
+</IfModule>

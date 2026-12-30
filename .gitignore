@@ -7,6 +7,11 @@ dane-legalne/geo-cache.json
 # Cache OSM/Overpass (odtwarzalny skryptem tools/enrich-osm.ps1)
 dane-legalne/osm-dentists.json
 
+# Modele Edge AI (duże binaria ~14 MB; odtwarzalne przez tools/fetch-faceguide.ps1, wgrywane na hosting)
+models/faceguide/1/vision_bundle.mjs
+models/faceguide/1/face_landmarker.task
+models/faceguide/1/wasm/
+
 # Logi i zależności
 *.log
 node_modules/

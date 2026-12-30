@@ -52,6 +52,9 @@ Nie ma legalnego zbioru zdjęć stomatologicznych — i **nie wolno** go pozyski
 | **E3.1** | narzędzie do etykietowania (lokalne, przeglądarkowe) + wzór zgody + instrukcja | pierwsze 300–500 klatek demo |
 | **E3.2** | trening baseline (offline: Python/Colab, poza produkcją, zero kosztu) → eksport TF.js | F1 region ≥ 0,85; orientacja ≥ 0,75 (na danych demo); karta modelu z metrykami i ograniczeniami |
 | **E3.3** | integracja w `DP-ENGINE-01` (v0.5): lazy load, inferencja lokalna, agregacja, zapis `observations`, UI pacjenta (tylko „analiza lokalna…”), panel/raport sekcje „wstępne” | działający prototyp na telefonie; brak regresji E2.1 |
+
+### E3‑G (dodane 2026-12-29, wdrożone v0.8) — asystent kadru (markery twarzy)
+Szybki krok **przed** własnym modelem region/orientacja: użycie gotowego **MediaPipe Face Landmarker** (478 pkt) **lokalnie** w telefonie do prowadzenia pacjenta głosem/wibracją (tylna kamera — ekran niewidoczny): dwufazowo (twarz z ~40–60 cm → przybliżenie → fallback na metryki zębów), z automatycznym startem nagrywania po stabilnym „OK”. Model/biblioteka self‑hostowane w `/wp-content/uploads/dp-models/faceguide/1/` (bez CDN). Szczegóły, komunikaty, pliki i instrukcja wgrania: **`docs/engine-face-guide.md`**. Nie jest to model diagnostyczny — tylko jakość kadru; model E3 (region/orientacja) pozostaje w planie E3.1–E3.3.
 | **E3.4** | feedback lekarza + iteracja modelu (nowe wersje modelu bez zmian w kodzie — `model-meta.json`) | ≥ 2 iteracje, raport z błędów |
 | **E3.5** | (przed E5) walidacja kliniczna z konsultantem, test na pacjentach, dokumentacja MDR | wejście do E5 |
 

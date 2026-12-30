@@ -16,7 +16,7 @@ function forbidden(needle, label) {
 }
 
 // Wersja i shortcode
-must("'0.7.2'", 'wersja 0.7.2');
+must("'0.8'", 'wersja 0.8');
 must("add_shortcode( 'dentpilot_analiza_ai'");
 must("id=\"dp-eng-open\"");
 
@@ -62,6 +62,10 @@ must('dp-eng-light-note', 'notka o świetle lampy');
 must('podrażnić oczy', 'ostrzeżenie o świetle (lektor + notka)');
 must('margin:0 0 12px;padding:4px 0', 'większe odstępy między checkboxami samooceny');
 must('14px 0 20px', 'odstęp nad/pod przyciskiem „Nagraj ponownie”');
+
+// v0.8 (E3-G): asystent kadru — markery twarzy (MediaPipe Face Landmarker, self-host), pre-roll głosowy
+['DP-GUIDE-START', 'DP-GUIDE-END', 'dpGuideEval', 'loadFaceGuide', 'faceGuideTick', 'preRoll', 'guideStats', 'vision_bundle.mjs', 'face_landmarker.task', 'detectForVideo', 'data-faceguide', 'dp_engine01_faceguide_base'].forEach((s) => must(s));
+['jsdelivr', 'unpkg', 'cdnjs'].forEach((s) => forbidden(s, 'v0.8: brak CDN — model i biblioteka tylko z własnego hostingu'));
 
 // Overlay (czyste okno badania)
 ['id="dp-eng"', 'id="dp-eng-close"', 'dp-eng-lock', 'aria-label="Zamknij badanie"'].forEach((s) => must(s));
