@@ -16,7 +16,7 @@ function forbidden(needle, label) {
 }
 
 // Wersja i shortcode
-must("'0.6'", 'wersja 0.6');
+must("'0.7'", 'wersja 0.7');
 must("add_shortcode( 'dentpilot_analiza_ai'");
 must("id=\"dp-eng-open\"");
 
@@ -48,6 +48,12 @@ forbidden('u.rate = 1', 'tempo lektora ma być spokojniejsze');
 forbidden('lastSpeak', 'stare pole lastSpeak zastąpione lastHint');
 forbidden('setTimeout(beginCapture, 3000)', 'start po skończeniu zapowiedzi, nie po sztywnych 3 s');
 forbidden('25 * MB_IN_BYTES', 'limit wideo podniesiony do 60 MB (filtr)');
+
+// v0.7: dedupe v3 (Adent), tylko tylna kamera + lampa, bez checkboxa NFZ w wywiadzie,
+// ceny gabinetów + sortowanie „Najtaniej”, 5 wyników + „Załaduj więcej”
+['dp_engine01_dedupe_rows', 'dp_engine01_base_title', 'dp_engine01_address_key', 'dp_engine01_prices_from_content', 'data-sort=\"price\"', '>Najtaniej<', 'dp-eng-cabs-more', 'Załaduj więcej wyników', 'has_more', 'hasMore', 'price_from', 'cena gabinetu: od', 'cabinetsRequest', 'updateMoreBtn'].forEach((s) => must(s));
+forbidden('name=\"nfz\"', 'v0.7: checkbox NFZ usunięty z wywiadu (zostaje chip w wynikach)');
+must('getSettings().facingMode', 'wykrywanie kamery przedniej/tylnej');
 
 // Overlay (czyste okno badania)
 ['id="dp-eng"', 'id="dp-eng-close"', 'dp-eng-lock', 'aria-label="Zamknij badanie"'].forEach((s) => must(s));

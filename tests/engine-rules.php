@@ -70,7 +70,7 @@ function ok( $cond, $label ) {
 }
 
 /* 0. Sanity: wersja */
-ok( '0.6' === DP_ENGINE01_VERSION, 'wersja 0.6' );
+ok( '0.7' === DP_ENGINE01_VERSION, 'wersja 0.7' );
 
 /* 1. Red flagi */
 $rf = dp_engine01_evaluate(
@@ -279,6 +279,43 @@ $res = dp_engine01_apply_sort( $cab_rows, 'best', null, null, 2 );
 ok( array( 1, 2 ) === $ids_of( $res ), 'apply_sort best: pierwsze wg score' );
 $res = dp_engine01_apply_sort( $cab_rows, 'bzdura', null, null, 2 );
 ok( 'best' === $res['sort'] && array( 1, 2 ) === $ids_of( $res ), 'apply_sort: nieznany sort → best' );
+
+/* 9. v0.7: dedupe v3 (Adent), ceny gabinetów, sortowanie po cenie i paginacja */
+ok( 'klinika x' === dp_engine01_base_title( array( 'title' => 'Klinika X – Marszałkowska' ) ), 'base_title ucina dopisek po myślniku' );
+ok( 'testowa 1' === dp_engine01_address_key( array( 'address' => 'ul. Testowa 1 lok. 5, 00-001 Warszawa' ) ), 'address_key bez prefiksu/lok./miasta' );
+$adent_rows = array(
+	array( 'score' => 9, 'matched' => true, 'info' => array( 'id' => 1, 'title' => 'Adent', 'address' => 'ul. Kwiatowa 5, Warszawa' ) ),
+	array( 'score' => 8, 'matched' => true, 'info' => array( 'id' => 2, 'title' => 'Adent – Kwiatowa', 'address' => 'Kwiatowa 5' ) ),
+	array( 'score' => 7, 'matched' => true, 'info' => array( 'id' => 3, 'title' => 'Adent', 'address' => 'ul. Słoneczna 9, Warszawa' ) ),
+);
+$ded = dp_engine01_dedupe_rows( $adent_rows );
+ok( 2 === count( $ded ), 'dedupe_rows: Adent (ten sam adres) => 1 wpis, inna lokalizacja osobno' );
+ok( array( 1, 3 ) === array_map( function ( $x ) { return $x['info']['id']; }, $ded ), 'dedupe_rows: zostaje pierwszy (najlepszy score)' );
+
+$content_p = 'Adres: ul. Testowa 1<br>Cena konsultacja od: 200<br>Cena higienizacja od: 300<br>Cena endodoncja od: 1200<br>NFZ: 1';
+$prices_p  = dp_engine01_prices_from_content( $content_p );
+ok( 300 === $prices_p['higienizacja'] && 1200 === $prices_p['endodoncja'], 'prices_from_content: klucze kanoniczne' );
+ok( ! isset( $prices_p['chirurgia'] ), 'prices_from_content: brak pozycji => brak klucza' );
+
+$price_rows = array(
+	array( 'score' => 5, 'matched' => true, 'info' => array( 'id' => 11, 'title' => 'B', 'price_from' => 500 ) ),
+	array( 'score' => 9, 'matched' => true, 'info' => array( 'id' => 12, 'title' => 'A', 'price_from' => 300 ) ),
+	array( 'score' => 7, 'matched' => true, 'info' => array( 'id' => 13, 'title' => 'C', 'price_from' => 300 ) ),
+	array( 'score' => 6, 'matched' => true, 'info' => array( 'id' => 14, 'title' => 'D', 'price_from' => null ) ),
+);
+$res = dp_engine01_apply_sort( $price_rows, 'price', null, null, 2 );
+ok( array( 12, 13 ) === $ids_of( $res ), 'apply_sort price: rosnąco po cenie (remis wg score)' );
+ok( 3 === $res['total'], 'apply_sort price: total = liczba gabinetów z ceną' );
+$res = dp_engine01_apply_sort( $price_rows, 'price', null, null, 2, 2 );
+ok( array( 11 ) === $ids_of( $res ), 'apply_sort price: offset=2 => kolejna strona' );
+$uni_rows = array(
+	array( 'score' => 5, 'matched' => true, 'info' => array( 'id' => 21, 'title' => 'A', 'price_from' => 300 ) ),
+	array( 'score' => 4, 'matched' => true, 'info' => array( 'id' => 22, 'title' => 'B', 'price_from' => 300 ) ),
+);
+$res = dp_engine01_apply_sort( $uni_rows, 'price', null, null, 5 );
+ok( false !== strpos( $res['notice'], 'jednakowe' ), 'apply_sort price: komunikat przy jednakowych cenach' );
+$res = dp_engine01_apply_sort( array( $mk_cab( 1, false, null, null, 5, true ) ), 'price', null, null, 5 );
+ok( 0 === count( $res['rows'] ) && false !== strpos( $res['notice'], 'nie mają podanych cen' ), 'apply_sort price: brak cen => komunikat' );
 
 echo 'Testy DP-ENGINE-01 (reguly PHP): pass=' . $pass . ' fail=' . $fail . "\n";
 exit( $fail > 0 ? 1 : 0 );

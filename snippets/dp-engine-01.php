@@ -32,7 +32,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 if ( ! defined( 'DP_ENGINE01_VERSION' ) ) {
-	define( 'DP_ENGINE01_VERSION', '0.6' );
+	define( 'DP_ENGINE01_VERSION', '0.7' );
 }
 
 /* -------------------------------------------------------------------------
@@ -331,22 +331,32 @@ function dp_engine01_escalation_minutes( $urgency, $hour = null ) {
 	return ( $hour >= 8 && $hour < 20 ) ? 15 : 60;
 }
 
-/* v0.5: klucz deduplikacji gabinetów — tytuł + znormalizowany adres (bez prefiksów ul./al./os., bez lok./m., część przed pierwszym przecinkiem) */
-function dp_engine01_dedupe_key( $info ) {
-	$t     = isset( $info['title'] ) ? dp_engine01_norm( $info['title'] ) : '';
+/* v0.7: tytuł bazowy — bez dopisku „– ulica” (fix-titles) po myślniku */
+function dp_engine01_base_title( $info ) {
+	$t = isset( $info['title'] ) ? dp_engine01_norm( $info['title'] ) : '';
+	$t = preg_replace( '/\s[-–—]\s.*$/u', '', $t );
+	return trim( (string) $t );
+}
+
+/* v0.7: znormalizowany adres (ulica + numer; bez prefiksów ul./al./os., bez lok./m., bez miasta po przecinku) */
+function dp_engine01_address_key( $info ) {
 	$a     = isset( $info['address'] ) ? dp_engine01_norm( $info['address'] ) : '';
 	$parts = explode( ',', $a );
 	$a     = isset( $parts[0] ) ? $parts[0] : $a;
 	$a     = preg_replace( '/^(ul\.?|al\.?|os\.?|aleja|ulica|pl\.?|plac|rondo|skwer)\s+/u', '', $a );
 	$a     = preg_replace( '/\b(lok\.?|lokal|m\.)\s*[0-9a-z\/]+/u', ' ', $a );
 	$a     = preg_replace( '/[^a-z0-9\/]+/', ' ', $a );
-	$a     = preg_replace( '/\s+/', ' ', trim( $a ) );
-	return $t . '|' . $a;
+	return preg_replace( '/\s+/', ' ', trim( $a ) );
 }
 
-/* v0.5: drugi klucz deduplikacji — tytuł + numer budynku (łapie duplikaty z różnym zapisem adresu) */
+/* v0.5/v0.7: klucz deduplikacji gabinetów — tytuł bazowy + znormalizowany adres */
+function dp_engine01_dedupe_key( $info ) {
+	return dp_engine01_base_title( $info ) . '|' . dp_engine01_address_key( $info );
+}
+
+/* v0.5: drugi klucz deduplikacji — tytuł bazowy + numer budynku (łapie duplikaty z różnym zapisem adresu) */
 function dp_engine01_title_number_key( $info ) {
-	$t = isset( $info['title'] ) ? dp_engine01_norm( $info['title'] ) : '';
+	$t = dp_engine01_base_title( $info );
 	$a = isset( $info['address'] ) ? dp_engine01_norm( $info['address'] ) : '';
 	if ( $t === '' ) {
 		return '';
@@ -355,6 +365,46 @@ function dp_engine01_title_number_key( $info ) {
 		return $t . '|' . $m[1];
 	}
 	return '';
+}
+
+/* v0.7: deduplikacja listy gabinetów — (1) tytuł bazowy+adres, (2) tytuł bazowy+numer, (3) ten sam adres i podobna nazwa (np. „Adent”) */
+function dp_engine01_dedupe_rows( $scored ) {
+	$seen = array();
+	$out  = array();
+	foreach ( (array) $scored as $row ) {
+		if ( empty( $row['info'] ) || ! is_array( $row['info'] ) ) {
+			continue;
+		}
+		$k1 = dp_engine01_dedupe_key( $row['info'] );
+		$k2 = dp_engine01_title_number_key( $row['info'] );
+		if ( isset( $seen[ $k1 ] ) || ( $k2 !== '' && isset( $seen[ $k2 ] ) ) ) {
+			continue;
+		}
+		$ak  = dp_engine01_address_key( $row['info'] );
+		$bt  = dp_engine01_base_title( $row['info'] );
+		$dup = false;
+		if ( $ak !== '' && $bt !== '' ) {
+			foreach ( $out as $acc ) {
+				if ( dp_engine01_address_key( $acc['info'] ) !== $ak ) {
+					continue;
+				}
+				similar_text( $bt, dp_engine01_base_title( $acc['info'] ), $pct );
+				if ( $pct >= 60 ) {
+					$dup = true;
+					break;
+				}
+			}
+		}
+		if ( $dup ) {
+			continue;
+		}
+		$seen[ $k1 ] = true;
+		if ( $k2 !== '' ) {
+			$seen[ $k2 ] = true;
+		}
+		$out[] = $row;
+	}
+	return $out;
 }
 
 /* E2: powiadomienie e-mail do gabinetu — krótkie, BEZ danych medycznych i mediów (tylko link do panelu) */
@@ -839,6 +889,30 @@ function dp_engine01_haversine( $lat1, $lon1, $lat2, $lon2 ) {
 	return 2 * $r * asin( min( 1, sqrt( $a ) ) );
 }
 
+/* v0.7: ceny gabinetu z treści („Cena <klucz> od: N”) — mapa klucz usługi kanonicznej => cena */
+function dp_engine01_prices_from_content( $content, $service_keys = null ) {
+	$map = array();
+	foreach ( dp_engine01_services() as $canon => $sinfo ) {
+		if ( $service_keys !== null && ! in_array( $canon, (array) $service_keys, true ) ) {
+			continue;
+		}
+		$labels = array();
+		foreach ( $sinfo['keys'] as $k ) {
+			$labels[] = 'Cena ' . $k . ' od';
+			$labels[] = 'Cena ' . $k;
+		}
+		$labels[] = 'Cena ' . $sinfo['label'] . ' od';
+		$val      = dp_engine01_extract( $content, $labels );
+		if ( $val !== '' ) {
+			$num = (int) preg_replace( '/[^0-9]/', '', $val );
+			if ( $num > 0 ) {
+				$map[ $canon ] = $num;
+			}
+		}
+	}
+	return $map;
+}
+
 function dp_engine01_placowka_info( $id, $lat = null, $lon = null ) {
 	$post = get_post( $id );
 	if ( ! $post ) {
@@ -875,6 +949,42 @@ function dp_engine01_placowka_info( $id, $lat = null, $lon = null ) {
 	$slot_days = (int) get_post_meta( $id, 'dp_slot_days', true );
 	$partner   = (string) get_post_meta( $id, 'dp_partner', true ) === '1';
 	$cashback  = (int) get_post_meta( $id, 'dp_cashback_pct', true );
+
+	/* v0.7: ceny gabinetu — kolejność źródeł: meta cena_<klucz> > cennik_widelki (deklaracja) > treść „Cena <klucz> od” */
+	$prices    = dp_engine01_prices_from_content( $content );
+	$price_src = array();
+	foreach ( $prices as $pk => $pv ) {
+		$price_src[ $pk ] = 'content';
+	}
+	$widelki = json_decode( (string) get_post_meta( $id, 'cennik_widelki', true ), true );
+	if ( is_array( $widelki ) ) {
+		foreach ( $widelki as $wrow ) {
+			if ( ! is_array( $wrow ) || empty( $wrow['service'] ) ) {
+				continue;
+			}
+			$canon = dp_engine01_canonical_services( (string) $wrow['service'] );
+			$skey  = ! empty( $canon[0] ) ? $canon[0] : sanitize_key( (string) $wrow['service'] );
+			$pmin  = isset( $wrow['min'] ) ? (int) $wrow['min'] : 0;
+			if ( $skey !== '' && $pmin > 0 ) {
+				$prices[ $skey ]    = $pmin;
+				$price_src[ $skey ] = 'widelki';
+			}
+		}
+	}
+	foreach ( array_keys( dp_engine01_services() ) as $skey ) {
+		$mp = (int) get_post_meta( $id, 'cena_' . $skey, true );
+		if ( $mp > 0 ) {
+			$prices[ $skey ]    = $mp;
+			$price_src[ $skey ] = 'meta';
+		}
+	}
+	if ( empty( $prices['zachowawcza'] ) ) {
+		$mk = (int) get_post_meta( $id, 'cena_konsultacja_od', true );
+		if ( $mk > 0 ) {
+			$prices['zachowawcza']    = $mk;
+			$price_src['zachowawcza'] = 'meta';
+		}
+	}
 	return array(
 		'id'         => (int) $id,
 		'title'      => get_the_title( $post ),
@@ -887,17 +997,21 @@ function dp_engine01_placowka_info( $id, $lat = null, $lon = null ) {
 		'partner'    => $partner,
 		'cashback'   => $partner ? max( 0, min( 50, $cashback ) ) : 0,
 		'declared'   => ! empty( $declared ),
+		'prices'     => $prices,
+		'price_src'  => $price_src,
 	);
 }
 
 /* v0.6: czysta logika filtrowania/sortowania gabinetów (testowalna bez WordPressa) */
-function dp_engine01_apply_sort( $scored, $sort, $lat, $lon, $limit ) {
-	$limit = max( 1, (int) $limit );
-	$sort  = in_array( $sort, array( 'best', 'nfz', 'slot', 'distance' ), true ) ? $sort : 'best';
-	$rows  = array_values( (array) $scored );
-	$out   = array( 'rows' => array(), 'notice' => '', 'sort' => $sort );
+function dp_engine01_apply_sort( $scored, $sort, $lat, $lon, $limit, $offset = 0 ) {
+	$limit  = max( 1, (int) $limit );
+	$offset = max( 0, (int) $offset );
+	$sort   = in_array( $sort, array( 'best', 'nfz', 'slot', 'distance', 'price' ), true ) ? $sort : 'best';
+	$rows   = array_values( (array) $scored );
+	$out    = array( 'rows' => array(), 'notice' => '', 'sort' => $sort, 'total' => 0 );
 	if ( $sort === 'best' ) {
-		$out['rows'] = array_slice( $rows, 0, $limit );
+		$out['total'] = count( $rows );
+		$out['rows']  = array_slice( $rows, $offset, $limit );
 		return $out;
 	}
 	$filtered = array();
@@ -935,6 +1049,34 @@ function dp_engine01_apply_sort( $scored, $sort, $lat, $lon, $limit ) {
 				}
 			);
 		}
+	} elseif ( $sort === 'price' ) {
+		foreach ( $rows as $row ) {
+			if ( isset( $row['info']['price_from'] ) && $row['info']['price_from'] !== null ) {
+				$filtered[] = $row;
+			}
+		}
+		if ( empty( $filtered ) ) {
+			$out['notice'] = 'Gabinety nie mają podanych cen — pokazujemy gabinety rekomendowane.';
+		} else {
+			usort(
+				$filtered,
+				function ( $a, $b ) {
+					$pa = (int) $a['info']['price_from'];
+					$pb = (int) $b['info']['price_from'];
+					if ( $pa === $pb ) {
+						$qa = isset( $a['score'] ) ? (int) $a['score'] : 0;
+						$qb = isset( $b['score'] ) ? (int) $b['score'] : 0;
+						return $qb <=> $qa;
+					}
+					return $pa <=> $pb;
+				}
+			);
+			$first_p = (int) $filtered[0]['info']['price_from'];
+			$last_p  = (int) $filtered[ count( $filtered ) - 1 ]['info']['price_from'];
+			if ( $first_p === $last_p && count( $filtered ) > 1 ) {
+				$out['notice'] = 'Ceny gabinetów są jednakowe (widełki regionalne) — sortowanie po cenie zadziała, gdy gabinety podadzą własne ceny.';
+			}
+		}
 	} elseif ( $lat === null || $lon === null ) {
 		$out['notice'] = 'Aby sortować po odległości, zezwól na dostęp do lokalizacji.';
 	} else {
@@ -955,13 +1097,14 @@ function dp_engine01_apply_sort( $scored, $sort, $lat, $lon, $limit ) {
 		}
 	}
 	if ( ! empty( $filtered ) ) {
-		$out['rows'] = array_slice( $filtered, 0, $limit );
+		$out['total'] = count( $filtered );
+		$out['rows']  = array_slice( $filtered, $offset, $limit );
 	}
 	return $out;
 }
 
-function dp_engine01_find_cabinets( $city, $service_keys, $want_nfz = false, $lat = null, $lon = null, $limit = 3, $sort = 'best' ) {
-	$out       = array( 'cabinets' => array(), 'city_label' => '', 'notice' => '', 'fallback' => false, 'sort' => 'best', 'total' => 0, 'nfz_total' => 0 );
+function dp_engine01_find_cabinets( $city, $service_keys, $want_nfz = false, $lat = null, $lon = null, $limit = 5, $sort = 'best', $offset = 0 ) {
+	$out       = array( 'cabinets' => array(), 'city_label' => '', 'notice' => '', 'fallback' => false, 'sort' => 'best', 'total' => 0, 'nfz_total' => 0, 'has_more' => false, 'offset' => 0, 'limit' => 5 );
 	$city_slug = sanitize_title( (string) $city );
 	if ( $city_slug === '' ) {
 		$out['notice'] = 'Wybierz miasto, aby dopasować gabinety.';
@@ -1024,6 +1167,18 @@ function dp_engine01_find_cabinets( $city, $service_keys, $want_nfz = false, $la
 				$score += 1;
 			}
 		}
+		/* v0.7: cena gabinetu dla usługi pacjenta (pierwszy dopasowany klucz z ceną) */
+		$price_from   = null;
+		$price_source = '';
+		foreach ( (array) $service_keys as $want ) {
+			if ( isset( $info['prices'][ $want ] ) && (int) $info['prices'][ $want ] > 0 ) {
+				$price_from   = (int) $info['prices'][ $want ];
+				$price_source = isset( $info['price_src'][ $want ] ) ? (string) $info['price_src'][ $want ] : 'content';
+				break;
+			}
+		}
+		$info['price_from']   = $price_from;
+		$info['price_source'] = $price_source;
 		$scored[] = array( 'score' => $score, 'matched' => $matched, 'info' => $info );
 	}
 	usort(
@@ -1036,41 +1191,37 @@ function dp_engine01_find_cabinets( $city, $service_keys, $want_nfz = false, $la
 		}
 	);
 	$picked    = array();
-	$seen_keys = array();
-	$deduped   = array();
-	foreach ( $scored as $row ) {
-		$k1 = dp_engine01_dedupe_key( $row['info'] );
-		$k2 = dp_engine01_title_number_key( $row['info'] );
-		if ( isset( $seen_keys[ $k1 ] ) || ( $k2 !== '' && isset( $seen_keys[ $k2 ] ) ) ) {
-			continue;
-		}
-		$seen_keys[ $k1 ] = true;
-		if ( $k2 !== '' ) {
-			$seen_keys[ $k2 ] = true;
-		}
-		$deduped[] = $row;
-	}
-	$scored    = $deduped;
+	$scored    = dp_engine01_dedupe_rows( $scored );
+	$limit     = max( 1, min( 20, (int) $limit ) );
+	$offset    = max( 0, (int) $offset );
 	$nfz_total = 0;
 	foreach ( $scored as $row ) {
 		if ( ! empty( $row['info']['nfz'] ) ) {
 			$nfz_total++;
 		}
 	}
-	$out['total']     = count( $scored );
 	$out['nfz_total'] = $nfz_total;
-	$sort             = in_array( $sort, array( 'best', 'nfz', 'slot', 'distance' ), true ) ? $sort : 'best';
+	$out['offset']    = $offset;
+	$out['limit']     = $limit;
+	$sort             = in_array( $sort, array( 'best', 'nfz', 'slot', 'distance', 'price' ), true ) ? $sort : 'best';
 	$out['sort']      = $sort;
 
-	/* v0.6: sortowanie/filtrowanie w czystej funkcji (dp_engine01_apply_sort) — nowa trójka gabinetów */
+	/* v0.6/v0.7: sortowanie/filtrowanie w czystej funkcji (dp_engine01_apply_sort) + stronicowanie offset/limit */
 	if ( $sort !== 'best' ) {
-		$sorted = dp_engine01_apply_sort( $scored, $sort, $lat, $lon, $limit );
+		$sorted       = dp_engine01_apply_sort( $scored, $sort, $lat, $lon, $limit, $offset );
+		$out['total'] = isset( $sorted['total'] ) ? (int) $sorted['total'] : count( $scored );
 		if ( ! empty( $sorted['rows'] ) ) {
 			$out['notice'] = $sorted['notice'];
 			foreach ( $sorted['rows'] as $row ) {
 				$picked[] = $row['info'];
 			}
 			$out['cabinets'] = $picked;
+			$out['has_more'] = ( $offset + count( $picked ) ) < $out['total'];
+			return $out;
+		}
+		if ( $offset > 0 ) {
+			$out['cabinets'] = array();
+			$out['has_more'] = false;
 			return $out;
 		}
 		if ( $sorted['notice'] !== '' ) {
@@ -1078,32 +1229,32 @@ function dp_engine01_find_cabinets( $city, $service_keys, $want_nfz = false, $la
 		}
 	}
 
+	/* best: najpierw gabinety trafione usługą, potem pozostałe (fallback) — z paginacją */
+	$ordered       = array();
+	$matched_total = 0;
 	foreach ( $scored as $row ) {
-		if ( $row['matched'] && count( $picked ) < $limit ) {
-			$picked[] = $row['info'];
+		if ( $row['matched'] ) {
+			$ordered[] = $row;
+			$matched_total++;
 		}
 	}
-	if ( count( $picked ) < $limit ) {
-		$out['fallback'] = true;
-		foreach ( $scored as $row ) {
-			if ( count( $picked ) >= $limit ) {
-				break;
-			}
-			$exists = false;
-			foreach ( $picked as $p ) {
-				if ( $p['id'] === $row['info']['id'] ) {
-					$exists = true;
-					break;
-				}
-			}
-			if ( ! $exists ) {
-				$picked[] = $row['info'];
-			}
+	foreach ( $scored as $row ) {
+		if ( ! $row['matched'] ) {
+			$ordered[] = $row;
 		}
+	}
+	$out['total'] = count( $ordered );
+	$page         = array_slice( $ordered, $offset, $limit );
+	foreach ( $page as $row ) {
+		$picked[] = $row['info'];
 	}
 	$out['cabinets'] = $picked;
-	if ( $out['fallback'] && $out['notice'] === '' ) {
-		$out['notice'] = 'Nie wszystkie gabinety mają zadeklarowaną usługę — potwierdź zakres usług telefonicznie.';
+	$out['has_more'] = ( $offset + count( $picked ) ) < $out['total'];
+	if ( ! empty( $page ) && ( $offset + count( $page ) ) > $matched_total ) {
+		$out['fallback'] = true;
+		if ( $out['notice'] === '' ) {
+			$out['notice'] = 'Nie wszystkie gabinety mają zadeklarowaną usługę — potwierdź zakres usług telefonicznie.';
+		}
 	}
 	return $out;
 }
@@ -1152,10 +1303,21 @@ function dp_engine01_ajax_triage() {
 	$lat    = ( isset( $_POST['lat'] ) && is_numeric( $_POST['lat'] ) ) ? (float) $_POST['lat'] : null;
 	$lon    = ( isset( $_POST['lon'] ) && is_numeric( $_POST['lon'] ) ) ? (float) $_POST['lon'] : null;
 	$sort   = ( isset( $_POST['sort'] ) && ! is_array( $_POST['sort'] ) ) ? sanitize_key( wp_unslash( $_POST['sort'] ) ) : 'best';
+	$limit  = ( isset( $_POST['limit'] ) && is_numeric( $_POST['limit'] ) ) ? (int) $_POST['limit'] : 5;
+	$offset = ( isset( $_POST['offset'] ) && is_numeric( $_POST['offset'] ) ) ? (int) $_POST['offset'] : 0;
+	if ( $limit < 1 ) {
+		$limit = 5;
+	}
+	if ( $limit > 20 ) {
+		$limit = 20;
+	}
+	if ( $offset < 0 ) {
+		$offset = 0;
+	}
 
-	$cab = array( 'cabinets' => array(), 'city_label' => '', 'notice' => '', 'fallback' => false, 'sort' => $sort, 'total' => 0, 'nfz_total' => 0 );
+	$cab = array( 'cabinets' => array(), 'city_label' => '', 'notice' => '', 'fallback' => false, 'sort' => $sort, 'total' => 0, 'nfz_total' => 0, 'has_more' => false, 'offset' => $offset, 'limit' => $limit );
 	if ( empty( $result['red_flag'] ) ) {
-		$cab = dp_engine01_find_cabinets( $in['city'], $result['service_keys'], ! empty( $in['nfz'] ), $lat, $lon, 3, $sort );
+		$cab = dp_engine01_find_cabinets( $in['city'], $result['service_keys'], ! empty( $in['nfz'] ), $lat, $lon, $limit, $sort, $offset );
 	}
 
 	wp_send_json_success(
@@ -1167,6 +1329,9 @@ function dp_engine01_ajax_triage() {
 			'sort'       => isset( $cab['sort'] ) ? $cab['sort'] : 'best',
 			'total'      => isset( $cab['total'] ) ? (int) $cab['total'] : 0,
 			'nfz_total'  => isset( $cab['nfz_total'] ) ? (int) $cab['nfz_total'] : 0,
+			'has_more'   => ! empty( $cab['has_more'] ),
+			'offset'     => isset( $cab['offset'] ) ? (int) $cab['offset'] : $offset,
+			'limit'      => isset( $cab['limit'] ) ? (int) $cab['limit'] : $limit,
 		)
 	);
 }
@@ -2043,7 +2208,6 @@ function dp_engine01_render() {
 					<label class="dp-eng-check"><input type="checkbox" name="trismus" value="1"> Szczękościsk (trudność w otwarciu ust)</label>
 					<label class="dp-eng-check"><input type="checkbox" name="breathing" value="1"> Trudność w połykaniu/oddychaniu</label>
 					<label class="dp-eng-check"><input type="checkbox" name="rapid_swelling" value="1"> Szybko narastający obrzęk</label>
-					<label class="dp-eng-check"><input type="checkbox" name="nfz" value="1"> Preferuję gabinet z NFZ</label>
 				</div>
 				<label class="dp-eng-full">Opis (opcjonalnie, maks. 500 znaków)
 					<textarea name="description" maxlength="500" rows="3" placeholder="np. boli ząb po prawej stronie przy gryzieniu, od 3 dni"></textarea>
@@ -2111,12 +2275,14 @@ function dp_engine01_render() {
 				<p class="dp-eng-label">Pokaż gabinety według:</p>
 				<div class="dp-eng-sort-chips" id="dp-eng-sort-chips" role="group" aria-label="Sortowanie gabinetów">
 					<button type="button" class="dp-sort-chip is-active" data-sort="best" aria-pressed="true">Rekomendowane</button>
+					<button type="button" class="dp-sort-chip" data-sort="price" aria-pressed="false">Najtaniej</button>
 					<button type="button" class="dp-sort-chip" data-sort="distance" aria-pressed="false">Najbliżej</button>
 					<button type="button" class="dp-sort-chip" data-sort="slot" aria-pressed="false">Najszybszy termin</button>
 					<button type="button" class="dp-sort-chip" data-sort="nfz" aria-pressed="false">Z umową NFZ</button>
 				</div>
 			</div>
 			<div id="dp-eng-cabs" class="dp-eng-cabs"></div>
+			<button type="button" class="dp-eng-btn2 dp-eng-more" id="dp-eng-cabs-more" hidden>Załaduj więcej wyników</button>
 			<div id="dp-eng-cabs-notice" class="dp-eng-note"></div>
 			<div class="dp-eng-nav">
 				<button type="button" class="dp-eng-btn2" data-go="2">Wstecz</button>
@@ -2244,6 +2410,8 @@ function dp_engine01_render() {
 		.dp-sort-chip.is-active{background:#0284c7;border-color:#0284c7;color:#fff}
 		.dp-sort-chip:focus-visible{outline:2px solid #0369a1;outline-offset:2px}
 		.dp-eng-cabs{display:grid;gap:10px}
+		.dp-eng-more{display:block;width:100%;margin:8px 0 4px}
+		.dp-eng-more[hidden]{display:none!important}
 		.dp-eng-cab{border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;font-size:14px;background:#fff}
 		.dp-eng-cab.is-sel{border-color:#0284c7;box-shadow:0 0 0 1px #0284c7}
 		.dp-eng-cab p{margin:3px 0;color:#475569}
@@ -2270,7 +2438,7 @@ function dp_engine01_render() {
 			var NONCE = root.getAttribute('data-nonce');
 			var steps = root.querySelectorAll('.dp-eng-step');
 			var isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
-			var state = { media: null, result: null, cabinets: [], sort: 'best', lat: null, lon: null, city: '', cityLabel: '', session: '', qrDone: false, qrUrl: '', scenarioId: 'ogolny', scenario: null, selfChecks: [], located: false, recStats: null };
+			var state = { media: null, result: null, cabinets: [], sort: 'best', lat: null, lon: null, city: '', cityLabel: '', session: '', qrDone: false, qrUrl: '', scenarioId: 'ogolny', scenario: null, selfChecks: [], located: false, recStats: null, hasMore: false, total: 0 };
 
 			function randCode(len) {
 				var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -2686,7 +2854,7 @@ function dp_engine01_render() {
 					var sel = q('[name="' + name + '"]');
 					if (sel && iv[name]) { sel.value = String(iv[name]); }
 				});
-				['night_pain', 'trismus', 'breathing', 'rapid_swelling', 'nfz'].forEach(function (name) {
+				['night_pain', 'trismus', 'breathing', 'rapid_swelling'].forEach(function (name) {
 					var cb = q('[name="' + name + '"]');
 					if (cb) { cb.checked = !!iv[name]; }
 				});
@@ -2983,13 +3151,28 @@ function dp_engine01_render() {
 				var exact = { video: { facingMode: { exact: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }, audio: false };
 				var loose = { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }, audio: false };
 				navigator.mediaDevices.getUserMedia(exact).catch(function () { return navigator.mediaDevices.getUserMedia(loose); }).then(function (stream) {
+					/* v0.7: wyłącznie tylna kamera — przednia jest odrzucana (brak latarki, gorsze parametry) */
+					var vtrack = null;
+					try { vtrack = stream.getVideoTracks()[0]; } catch (e) {}
+					var fset = '';
+					try { fset = String((vtrack && vtrack.getSettings ? vtrack.getSettings().facingMode : '') || ''); } catch (e) {}
+					var lname = String((vtrack && vtrack.label) || '').toLowerCase();
+					var isFront = /front|facetime|selfie/.test(lname) || (fset !== '' && fset !== 'environment');
+					if (isFront) {
+						try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+						msg.textContent = 'To urządzenie udostępnia tylko przednią kamerę — nagranie zębów wymaga tylnej kamery z lampą. Na telefonie użyj tylnej kamery, a na komputerze zeskanuj kod QR lub wgraj plik wideo.';
+						return;
+					}
 					rec.stream = stream;
 					var live = document.getElementById('dp-eng-live');
 					live.srcObject = stream;
 					document.getElementById('dp-eng-rec-stage').hidden = false;
 					document.getElementById('dp-eng-rec-actions').hidden = true;
 					document.getElementById('dp-eng-preview-zone').hidden = true;
+					/* v0.7: lampa domyślnie włączona (ponawiamy, bo część telefonów zgłasza torch z opóźnieniem) */
 					setTorch(true);
+					rec.timers.push(setTimeout(function () { setTorch(true); }, 350));
+					rec.timers.push(setTimeout(function () { setTorch(true); }, 900));
 					/* v0.5: lekkie przybliżenie optyczne/cyfrowe, jeśli kamera je wspiera (zęby wypełniają kadr) */
 					try {
 						var track = stream.getVideoTracks()[0];
@@ -3017,7 +3200,7 @@ function dp_engine01_render() {
 					rec.recorder.onstop = function () { onRecStop(); };
 					msg.textContent = '';
 					/* v0.6: spokojna zapowiedź — czekamy aż lektor skończy, dopiero potem start nagrywania */
-					speak('Za chwilę zaczniemy nagrywanie. Trzymaj telefon około dwudziestu pięciu centymetrów od ust.', function () {
+					speak('Za chwilę zaczniemy nagrywanie. Kamera jest z tyłu telefonu, po przeciwnej stronie niż ekran. Skieruj tyłem telefonu na usta, około dwudziestu pięciu centymetrów od twarzy.', function () {
 						if (!rec.stream) { return; }
 						rec.timers.push(setTimeout(beginCapture, 1500));
 					});
@@ -3505,11 +3688,19 @@ function dp_engine01_render() {
 				}
 				state.validation = v;
 				toResultBtn.disabled = true;
+				setSortChips('best');
+				state.hasMore = false;
+				state.total = 0;
 				var resBox = document.getElementById('dp-eng-result');
 				resBox.innerHTML = '';
 				resBox.appendChild(el('p', 'dp-eng-note', 'Liczę wstępną kwalifikację…'));
 				show(3);
-				fetch(AJAX, { method: 'POST', body: interviewData(), credentials: 'same-origin' })
+				/* v0.7: pierwsza strona wyników = 5 gabinetów (limit/offset) */
+				var fdTriage = interviewData();
+				fdTriage.append('sort', state.sort);
+				fdTriage.append('limit', '5');
+				fdTriage.append('offset', '0');
+				fetch(AJAX, { method: 'POST', body: fdTriage, credentials: 'same-origin' })
 					.then(function (r) {
 						return r.json().catch(function () { throw new Error('Nieprawidłowa odpowiedź serwera.'); })
 							.then(function (j) {
@@ -3535,14 +3726,7 @@ function dp_engine01_render() {
 				var notice = document.getElementById('dp-eng-cabs-notice');
 				var next = document.getElementById('dp-eng-to-consent');
 				var sel = document.getElementById('dp-eng-clinic');
-				state.sort = 'best';
-				if (sortChips) {
-					Array.prototype.forEach.call(sortChips.querySelectorAll('.dp-sort-chip'), function (b) {
-						var on = b.getAttribute('data-sort') === 'best';
-						b.className = on ? 'dp-sort-chip is-active' : 'dp-sort-chip';
-						b.setAttribute('aria-pressed', on ? 'true' : 'false');
-					});
-				}
+				setSortChips('best');
 				box.innerHTML = '';
 				cards.innerHTML = '';
 				notice.textContent = '';
@@ -3577,9 +3761,12 @@ function dp_engine01_render() {
 				box.appendChild(el('h4', '', 'Dopasowane gabinety' + (data.city_label ? ' — ' + data.city_label : '') + ' (wybierz jeden)'));
 				state.cabinets = (data.cabinets || []).slice();
 				state.triage = t;
+				state.hasMore = !!data.has_more;
+				state.total = (typeof data.total === 'number') ? data.total : state.cabinets.length;
 				sortbar.hidden = state.cabinets.length < 2;
 				notice.textContent = cabNotice(data, state.sort);
 				renderCabs();
+				updateMoreBtn();
 				next.disabled = state.cabinets.length === 0;
 			}
 			function renderCabs() {
@@ -3604,7 +3791,9 @@ function dp_engine01_render() {
 					if (c.partner && c.cashback > 0) { badges.appendChild(el('span', 'dp-eng-badge promo', '-' + c.cashback + '%')); }
 					if (badges.childNodes.length) { card.appendChild(badges); }
 					if (c.address) { card.appendChild(el('p', '', c.address)); }
-					if (t.price) { card.appendChild(el('p', 'dp-eng-note', 'orientacyjnie od ' + t.price.min + ' zł (do potwierdzenia w gabinecie)')); }
+					if (c.price_from !== null && c.price_from !== undefined && c.price_from > 0) {
+						card.appendChild(el('p', 'dp-eng-note', 'cena gabinetu: od ' + c.price_from + ' zł' + (c.price_source === 'meta' || c.price_source === 'widelki' ? ' (deklaracja gabinetu)' : '') + ' — do potwierdzenia w gabinecie'));
+					} else if (t.price) { card.appendChild(el('p', 'dp-eng-note', 'orientacyjnie od ' + t.price.min + ' zł (widełki regionalne, do potwierdzenia w gabinecie)')); }
 					var glink = el('a', 'dp-eng-glink', 'Opinie Google ↗');
 					glink.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent((String(c.title || '') + ' ' + String(c.address || '')).trim());
 					glink.target = '_blank';
@@ -3640,6 +3829,7 @@ function dp_engine01_render() {
 					var meta = [];
 					if (c.address) { meta.push(c.address); }
 					if (c.nfz) { meta.push('NFZ'); }
+					if (c.price_from !== null && c.price_from !== undefined && c.price_from > 0) { meta.push('od ' + c.price_from + ' zł'); }
 					if (c.distance !== null && c.distance !== undefined) { meta.push('≈' + c.distance + ' km'); }
 					if (c.slot_days) { meta.push('termin w ciągu ' + c.slot_days + ' dni'); }
 					if (meta.length) { btn.appendChild(el('span', 'dp-clinic-opt-meta', meta.join(' · '))); }
@@ -3684,25 +3874,54 @@ function dp_engine01_render() {
 				}
 				return n;
 			}
+			function updateMoreBtn() {
+				var btn = document.getElementById('dp-eng-cabs-more');
+				if (!btn) { return; }
+				var rest = Math.max(0, (state.total || 0) - state.cabinets.length);
+				var show = !!state.hasMore && rest > 0;
+				btn.hidden = !show;
+				if (show) { btn.textContent = 'Załaduj więcej wyników (' + rest + ')'; }
+			}
+			/* v0.7: jedno miejsce pobierania listy gabinetów (sort + limit + offset) */
+			function cabinetsRequest(sort, offset, limit) {
+				var fd = interviewData();
+				fd.append('sort', sort || 'best');
+				fd.append('limit', String(limit || 5));
+				fd.append('offset', String(offset || 0));
+				return fetch(AJAX, { method: 'POST', body: fd, credentials: 'same-origin' })
+					.then(function (r) { return r.json(); })
+					.then(function (j) {
+						if (!j || !j.success || !j.data) { throw new Error('Nie udało się pobrać listy gabinetów.'); }
+						return j.data;
+					});
+			}
+			function setSortChips(val) {
+				state.sort = val;
+				if (!sortChips) { return; }
+				Array.prototype.forEach.call(sortChips.querySelectorAll('.dp-sort-chip'), function (b) {
+					var on = b.getAttribute('data-sort') === val;
+					b.className = on ? 'dp-sort-chip is-active' : 'dp-sort-chip';
+					b.setAttribute('aria-pressed', on ? 'true' : 'false');
+				});
+			}
 			function refetchCabinets() {
 				var notice = document.getElementById('dp-eng-cabs-notice');
 				notice.textContent = 'Szukam gabinetów…';
-				var fd = interviewData();
-				fd.append('sort', state.sort);
-				fetch(AJAX, { method: 'POST', body: fd, credentials: 'same-origin' })
-					.then(function (r) { return r.json(); })
-					.then(function (j) {
-						if (!j || !j.success || !j.data) { notice.textContent = 'Nie udało się odświeżyć listy gabinetów.'; return; }
-						state.cabinets = (j.data.cabinets || []).slice();
-						state.triage = j.data.triage || state.triage;
-						notice.textContent = cabNotice(j.data, state.sort);
+				cabinetsRequest(state.sort, 0, 5)
+					.then(function (data) {
+						state.cabinets = (data.cabinets || []).slice();
+						state.triage = data.triage || state.triage;
+						state.hasMore = !!data.has_more;
+						state.total = (typeof data.total === 'number') ? data.total : state.cabinets.length;
+						notice.textContent = cabNotice(data, state.sort);
 						var sel = document.getElementById('dp-eng-clinic');
 						if (sel) { sel.value = ''; }
 						renderCabs();
+						updateMoreBtn();
 						document.getElementById('dp-eng-to-consent').disabled = state.cabinets.length === 0;
 						document.getElementById('dp-eng-sortbar').hidden = state.cabinets.length < 2;
 					})
-					.catch(function () { notice.textContent = 'Nie udało się odświeżyć listy gabinetów.'; });
+					.catch(function (e) { notice.textContent = (e && e.message) || 'Nie udało się odświeżyć listy gabinetów.'; });
 			}
 			var sortChips = document.getElementById('dp-eng-sort-chips');
 			if (sortChips) {
@@ -3711,13 +3930,26 @@ function dp_engine01_render() {
 					if (!btn) { return; }
 					var val = btn.getAttribute('data-sort') || 'best';
 					if (val === state.sort) { return; }
-					state.sort = val;
-					Array.prototype.forEach.call(sortChips.querySelectorAll('.dp-sort-chip'), function (b) {
-						var on = b.getAttribute('data-sort') === val;
-						b.className = on ? 'dp-sort-chip is-active' : 'dp-sort-chip';
-						b.setAttribute('aria-pressed', on ? 'true' : 'false');
-					});
+					setSortChips(val);
 					refetchCabinets();
+				});
+			}
+			var moreBtn = document.getElementById('dp-eng-cabs-more');
+			if (moreBtn) {
+				moreBtn.addEventListener('click', function () {
+					if (moreBtn.disabled) { return; }
+					moreBtn.disabled = true;
+					moreBtn.textContent = 'Ładuję…';
+					cabinetsRequest(state.sort, state.cabinets.length, 5)
+						.then(function (data) {
+							var more = data.cabinets || [];
+							state.cabinets = state.cabinets.concat(more);
+							state.hasMore = !!data.has_more;
+							if (typeof data.total === 'number') { state.total = data.total; }
+							renderCabs();
+						})
+						.catch(function (e) { document.getElementById('dp-eng-cabs-notice').textContent = (e && e.message) || 'Nie udało się doładować gabinetów.'; })
+						.then(function () { moreBtn.disabled = false; updateMoreBtn(); });
 				});
 			}
 			document.getElementById('dp-eng-clinic').addEventListener('change', function () { markClinicOpts(); highlightSel(); });
