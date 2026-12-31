@@ -67,7 +67,10 @@ function forbidden(src, needle, label) {
 /* --- DP-FORM-01 (rozszerzenie E2) --- */
 {
   const f = read('../snippets/dp-form-01.php');
-  ['dp_declared_submitted', 'dp_services_declared[]', 'dp_equipment[]', 'dp_slot_days', 'CBCT / tomograf', 'Najbliższy wolny termin'].forEach((s) => must(f, s));
+  ['dp_declared_submitted', 'dp_services_declared[]', 'dp_equipment[]', 'CBCT / tomograf'].forEach((s) => must(f, s));
+  /* v0.12: 24/7 checkbox, NFZ checkbox, jedna lista zabiegów, radia rabatów, bez „do”, bez terminu */
+  ['dp_hours_247', 'Czynne 24/7', 'dp-form01-h247', 'dp_nfz', 'Gabinet ma umowę z NFZ', 'dp-form01-disc', 'type="radio"', '&minus;10%', 'Zakres zabiegów (zaznacz wszystkie wykonywane zabiegi)'].forEach((s) => must(f, s));
+  ['[max]', 'dp_slot_days', 'Najbliższy wolny termin', 'name="dp_specs[]"', 'value="247"'].forEach((s) => forbidden(f, s, 'v0.12: formularz bez ' + s));
   /* E4.5: rabat DentPilot per zabieg (0/3/5/10%) */
   ['[discount]', 'Rabat DentPilot', 'rabat 3%', 'rabat 5%', 'rabat 10%'].forEach((s) => must(f, s));
   /* v0.9.2: honeypot ukryty display:none + neutralna nazwa (autofill przeglądarki nie może go wypełnić) */
@@ -78,7 +81,8 @@ function forbidden(src, needle, label) {
 /* --- DP-SEC-01 (zapis nowych pól) --- */
 {
   const s = read('../snippets/dp-sec-01.php');
-  ['dp_declared_submitted', 'dp_services_declared', 'dp_equipment', 'dp_slot_days', 'cbct', 'mikroskop'].forEach((x) => must(s, x));
+  ['dp_declared_submitted', 'dp_services_declared', 'dp_equipment', 'cbct', 'mikroskop', 'dp_hours_247', '$all_247', 'dp_nfz_submitted', "'nfz'", "$changes_meta['specjalizacje'] = $decl"].forEach((x) => must(s, x));
+  forbidden(s, 'dp_slot_days', 'v0.12: dp_slot_days nie jest już zapisywane');
   /* E4.5: zapis rabatu (0/3/5/10) w cennik_widelki */
   ['$row[\'discount\']', "'discount' => $disc_p", 'array( 0, 3, 5, 10 )'].forEach((x) => must(s, x));
   /* v0.9.2: honeypot dopiero po weryfikacji OTP (człowiek z kodem nie dostaje „Żądanie odrzucone”) */
@@ -93,6 +97,8 @@ function forbidden(src, needle, label) {
 {
   const a = read('../snippets/dp-admin-claims.php');
   ["'dp_services_declared'", "'dp_equipment'", "'dp_slot_days'"].forEach((x) => must(a, x));
+  /* v0.12: whitelist `nfz` + jednorazowe uzupełnienie zabiegów z cen */
+  ["'nfz'", 'dp_backfill_services', 'Uzupełnij zabiegi z cen', 'dp_services_declared'].forEach((x) => must(a, x));
   /* E4.5: kolumna + przełącznik programu partnerskiego */
   ['Program partnerski', "'dp_partner'", 'dp_partner_toggle'].forEach((x) => must(a, x));
   /* v0.9.1: wyraźne przyciski akceptacji + odporny handler (ta sama osoba / brak maila) */

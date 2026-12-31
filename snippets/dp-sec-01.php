@@ -127,8 +127,9 @@ function dp_register_manage_security_hooks() {
 			$changes_meta['telefon'] = sanitize_text_field( trim( $phone ) );
 		}
 
-		// Harmonogram dni (jak w Google Business Profile) — aktualizujemy tylko gdy przesłano dp_hours
-		if ( isset( $_POST['dp_hours'] ) && is_array( $_POST['dp_hours'] ) ) {
+		// Harmonogram dni (jak w Google Business Profile) — aktualizujemy tylko gdy przesłano dp_hours lub 24/7
+		$all_247 = ! empty( $_POST['dp_hours_247'] );
+		if ( $all_247 || ( isset( $_POST['dp_hours'] ) && is_array( $_POST['dp_hours'] ) ) ) {
 			$days = array(
 				'mon' => 'Pn',
 				'tue' => 'Wt',
@@ -140,7 +141,7 @@ function dp_register_manage_security_hooks() {
 			);
 			$schedule    = array();
 			$summary     = array();
-			$raw_days    = wp_unslash( $_POST['dp_hours'] );
+			$raw_days    = ( isset( $_POST['dp_hours'] ) && is_array( $_POST['dp_hours'] ) ) ? wp_unslash( $_POST['dp_hours'] ) : array();
 			$has_24h     = false;
 			$has_weekend = false;
 			$open_to_20  = false;
@@ -148,7 +149,7 @@ function dp_register_manage_security_hooks() {
 
 			foreach ( $days as $k => $label ) {
 				$row   = isset( $raw_days[ $k ] ) && is_array( $raw_days[ $k ] ) ? $raw_days[ $k ] : array();
-				$mode  = isset( $row['mode'] ) ? sanitize_key( $row['mode'] ) : 'closed';
+				$mode  = $all_247 ? '247' : ( isset( $row['mode'] ) ? sanitize_key( $row['mode'] ) : 'closed' );
 				$open  = isset( $row['open'] ) ? trim( (string) $row['open'] ) : '08:00';
 				$close = isset( $row['close'] ) ? trim( (string) $row['close'] ) : '18:00';
 
@@ -241,8 +242,13 @@ function dp_register_manage_security_hooks() {
 			}
 			$changes_meta['dp_equipment'] = $eq;
 
-			$days = isset( $_POST['dp_slot_days'] ) ? (int) $_POST['dp_slot_days'] : 0;
-			$changes_meta['dp_slot_days'] = max( 0, min( 60, $days ) );
+			/* v0.12: jedna lista usług — mirror do `specjalizacje` (dla listy/wizytówki) */
+			$changes_meta['specjalizacje'] = $decl;
+		}
+
+		/* v0.12: checkbox „Gabinet ma umowę z NFZ” */
+		if ( isset( $_POST['dp_nfz_submitted'] ) ) {
+			$changes_meta['nfz'] = ! empty( $_POST['dp_nfz'] ) ? '1' : '0';
 		}
 
 		// Widełki cenowe za zabiegi (JSON) — aktualizujemy tylko gdy przesłano dp_prices

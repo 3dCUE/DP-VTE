@@ -70,7 +70,7 @@ function ok( $cond, $label ) {
 }
 
 /* 0. Sanity: wersja */
-ok( '0.10' === DP_ENGINE01_VERSION, 'wersja 0.10' );
+ok( '0.11' === DP_ENGINE01_VERSION, 'wersja 0.11' );
 
 /* 1. Red flagi */
 $rf = dp_engine01_evaluate(
@@ -270,7 +270,7 @@ ok( 4 === count( $res['rows'] ) && false !== strpos( $res['notice'], '4 gabinet'
 $res = dp_engine01_apply_sort( array( $mk_cab( 1, false, 1, null, 5, true ), $mk_cab( 2, false, null, null, 4, true ) ), 'nfz', null, null, 3 );
 ok( 0 === count( $res['rows'] ) && false !== strpos( $res['notice'], 'Brak gabinetów z umową NFZ' ), 'apply_sort nfz: brak NFZ → pusty wynik + komunikat' );
 $res = dp_engine01_apply_sort( $cab_rows, 'slot', null, null, 3 );
-ok( array( 3, 5, 2 ) === $ids_of( $res ), 'apply_sort slot: rosnąco po slot_days' );
+ok( 'best' === $res['sort'] && 3 === count( $res['rows'] ), 'apply_sort: slot usunięty → best' );
 $res = dp_engine01_apply_sort( $cab_rows, 'distance', null, null, 3 );
 ok( 0 === count( $res['rows'] ) && false !== strpos( $res['notice'], 'lokalizacji' ), 'apply_sort distance: bez lokalizacji → komunikat' );
 $res = dp_engine01_apply_sort( $cab_rows, 'distance', 52.2, 21.0, 3 );

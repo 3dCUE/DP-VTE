@@ -32,7 +32,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 if ( ! defined( 'DP_ENGINE01_VERSION' ) ) {
-	define( 'DP_ENGINE01_VERSION', '0.10' );
+	define( 'DP_ENGINE01_VERSION', '0.11' );
 }
 
 /* -------------------------------------------------------------------------
@@ -998,6 +998,13 @@ function dp_engine01_placowka_info( $id, $lat = null, $lon = null ) {
 		$addr = (string) get_post_meta( $id, 'adres', true );
 	}
 	$nfz_raw  = dp_engine01_extract( $content, array( 'NFZ' ) );
+	/* v0.11: po przejęciu wizytówki NFZ czyta z meta `nfz` (checkbox w formularzu) */
+	if ( (string) get_post_meta( $id, 'owner_email', true ) !== '' ) {
+		$meta_nfz = trim( (string) get_post_meta( $id, 'nfz', true ) );
+		if ( $meta_nfz !== '' ) {
+			$nfz_raw = $meta_nfz;
+		}
+	}
 	$spec_raw = dp_engine01_extract( $content, array( 'Specjalizacje' ) );
 	if ( (string) get_post_meta( $id, 'owner_email', true ) !== '' ) {
 		$meta_specs = get_post_meta( $id, 'specjalizacje', true );
@@ -1082,7 +1089,7 @@ function dp_engine01_placowka_info( $id, $lat = null, $lon = null ) {
 function dp_engine01_apply_sort( $scored, $sort, $lat, $lon, $limit, $offset = 0 ) {
 	$limit  = max( 1, (int) $limit );
 	$offset = max( 0, (int) $offset );
-	$sort   = in_array( $sort, array( 'best', 'nfz', 'slot', 'distance', 'price' ), true ) ? $sort : 'best';
+	$sort   = in_array( $sort, array( 'best', 'nfz', 'distance', 'price' ), true ) ? $sort : 'best';
 	$rows   = array_values( (array) $scored );
 	$out    = array( 'rows' => array(), 'notice' => '', 'sort' => $sort, 'total' => 0 );
 	if ( $sort === 'best' ) {
@@ -1101,29 +1108,6 @@ function dp_engine01_apply_sort( $scored, $sort, $lat, $lon, $limit, $offset = 0
 			$out['notice'] = 'Brak gabinetów z umową NFZ w tym mieście — pokazujemy gabinety rekomendowane.';
 		} elseif ( count( $filtered ) < $limit ) {
 			$out['notice'] = 'W tym mieście mamy ' . count( $filtered ) . ' gabinet(y) z umową NFZ.';
-		}
-	} elseif ( $sort === 'slot' ) {
-		foreach ( $rows as $row ) {
-			if ( ! empty( $row['info']['slot_days'] ) ) {
-				$filtered[] = $row;
-			}
-		}
-		if ( empty( $filtered ) ) {
-			$out['notice'] = 'Gabinety nie zadeklarowały najbliższego terminu — pokazujemy gabinety rekomendowane.';
-		} else {
-			usort(
-				$filtered,
-				function ( $a, $b ) {
-					$sa = (int) $a['info']['slot_days'];
-					$sb = (int) $b['info']['slot_days'];
-					if ( $sa === $sb ) {
-						$qa = isset( $a['score'] ) ? (int) $a['score'] : 0;
-						$qb = isset( $b['score'] ) ? (int) $b['score'] : 0;
-						return $qb <=> $qa;
-					}
-					return $sa <=> $sb;
-				}
-			);
 		}
 	} elseif ( $sort === 'price' ) {
 		foreach ( $rows as $row ) {
@@ -2405,7 +2389,6 @@ function dp_engine01_render() {
 				<div class="dp-eng-sort-chips" id="dp-eng-sort-chips" role="group" aria-label="Sortowanie gabinetów">
 					<button type="button" class="dp-sort-chip is-active" data-sort="best" aria-pressed="true">Rekomendowane</button>
 					<button type="button" class="dp-sort-chip" data-sort="distance" aria-pressed="false">Najbliżej</button>
-					<button type="button" class="dp-sort-chip" data-sort="slot" aria-pressed="false">Najszybszy termin</button>
 					<button type="button" class="dp-sort-chip" data-sort="nfz" aria-pressed="false">Z umową NFZ</button>
 				</div>
 				<p class="dp-eng-label">Rabat DentPilot (co najmniej):</p>
@@ -4159,7 +4142,6 @@ function dp_engine01_render() {
 					var badges = el('div', 'dp-eng-badges');
 					if (c.nfz) { badges.appendChild(el('span', 'dp-eng-badge nfz', 'NFZ')); }
 					if (c.distance !== null && c.distance !== undefined) { badges.appendChild(el('span', 'dp-eng-badge', '≈' + c.distance + ' km')); }
-					if (c.slot_days) { badges.appendChild(el('span', 'dp-eng-badge', 'termin w ciągu ' + c.slot_days + ' dni')); }
 					if (c.declared) { badges.appendChild(el('span', 'dp-eng-badge decl', 'deklaruje usługę')); }
 					if (c.discount_pct > 0) { badges.appendChild(el('span', 'dp-eng-badge promo', '-' + c.discount_pct + '%')); }
 					else if (c.partner) { badges.appendChild(el('span', 'dp-eng-badge decl', 'gabinet partnerski')); }

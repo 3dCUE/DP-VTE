@@ -112,7 +112,6 @@ $GLOBALS['dp_wiz_meta'] = array(
 	'telefon'              => '+48 501 100 200',
 	'godziny_otwarcia'     => 'pn-pt: 09:00-17:00, sb: zamknięte',
 	'nfz'                  => '1',
-	'dp_slot_days'         => '3',
 	'dp_services_declared' => array( 'higienizacja', 'implantologia' ),
 	'dp_equipment'         => array( 'cbct', 'mikroskop' ),
 );
@@ -128,7 +127,7 @@ ok( false !== strpos( $html, 'ul. Nowa 5' ), 'render: adres z meta (aktualny)' )
 ok( false === strpos( $html, '+48 501 100 200' ), 'render: telefon ukryty (mimo meta telefon)' );
 ok( false === strpos( $html, 'tel:' ), 'render: brak linku tel:' );
 ok( false !== strpos( $html, 'Pn–Pt: 09:00–17:00' ), 'render: godziny sformatowane' );
-ok( false !== strpos( $html, 'Najbliższy termin: w ciągu 3 dni' ), 'render: termin z dp_slot_days' );
+ok( false === strpos( $html, 'Najbliższy termin' ), 'render: bez „Najbliższy termin” (usunięte)' );
 ok( false !== strpos( $html, 'CBCT / tomograf' ), 'render: sprzęt' );
 ok( false !== strpos( $html, 'Zarządzaj wizytówką' ), 'render: link zarządzaj' );
 ok( false === strpos( $html, 'Geo:' ), 'render: brak Geo w treści' );

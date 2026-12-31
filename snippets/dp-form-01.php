@@ -287,9 +287,9 @@ if ( ! function_exists( 'dp_form01_render' ) ) {
 		$out  = '<div class="dp-form01" id="dp-form01">';
 		$out .= '<style>
 		.dp-form01{max-width:900px;margin:0 auto;font-family:inherit;color:#0f2a44}
-		.dp-form01-card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:22px;margin-bottom:18px;box-shadow:0 3px 10px rgba(15,42,68,.04)}
+		.dp-form01-card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:26px;margin-bottom:22px;box-shadow:0 3px 10px rgba(15,42,68,.04)}
 		.dp-form01 h3{margin:0 0 10px;font-size:20px}
-		.dp-form01 h4{margin:18px 0 8px;font-size:15px}
+		.dp-form01 h4{margin:30px 0 10px;padding-top:14px;border-top:1px solid #eef2f7;font-size:16px}
 		.dp-form01-meta{margin:0 0 6px;color:#475569;font-size:14px}
 		.dp-form01 label{display:block;font-weight:600;font-size:13px;margin:0 0 4px;color:#334155}
 		.dp-form01 input[type="text"],.dp-form01 input[type="email"],.dp-form01 input[type="number"],.dp-form01 input[type="time"],.dp-form01 select{width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #cbd8e3;border-radius:8px;font-size:14px;background:#fafcfe}
@@ -298,8 +298,14 @@ if ( ! function_exists( 'dp_form01_render' ) ) {
 		.dp-form01-hours-row span{font-size:13px;font-weight:600;color:#334155}
 		.dp-form01-checks{display:flex;flex-wrap:wrap;gap:8px 16px;margin-bottom:10px}
 		.dp-form01-checks label{display:flex;align-items:center;gap:6px;font-weight:500}
-		.dp-form01-price-row{display:grid;grid-template-columns:1fr 120px 120px;gap:8px;align-items:center;margin-bottom:6px}
-		.dp-form01-price-row span{font-size:13px;color:#334155}
+		.dp-form01-price-row{display:grid;grid-template-columns:1fr 130px auto;gap:10px;align-items:center;margin-bottom:6px;padding:8px 10px;border-radius:8px}
+		.dp-form01-price-row:nth-child(even){background:#f8fafc}
+		.dp-form01-price-row span{font-size:15px;font-weight:700;color:#0f2a44}
+		.dp-form01-disc{display:inline-flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+		.dp-form01-disc label{display:inline-flex;align-items:center;gap:4px;font-weight:600;font-size:12.5px;background:#fff;border:1px solid #cbd5e1;border-radius:999px;padding:3px 8px;margin:0;cursor:pointer;white-space:nowrap}
+		.dp-form01-247{display:flex;align-items:center;gap:8px;margin:12px 0 2px;font-weight:700;color:#0f2a44;font-size:14px}
+		.dp-form01-hours.is-247{opacity:.4;pointer-events:none}
+		.dp-form01-nfz{display:flex;align-items:center;gap:8px;font-weight:700;margin:6px 0 2px;padding:9px 10px;border:1px solid #cbd8e3;border-radius:8px;background:#fafcfe;cursor:pointer}
 		.dp-form01-btn{background:#0284c7;color:#fff;border:0;border-radius:8px;padding:11px 20px;font-weight:700;font-size:15px;cursor:pointer}
 		.dp-form01-btn:hover{background:#0369a1}
 		.dp-form01-notice{padding:12px 14px;border-radius:8px;margin-bottom:14px;font-weight:600;font-size:14px}
@@ -377,6 +383,22 @@ if ( ! function_exists( 'dp_form01_render' ) ) {
 			'sun' => 'Niedziela',
 		);
 
+		$is247 = (string) get_post_meta( $post_id, 'czy_24h', true ) === '1';
+		if ( ! $is247 ) {
+			$cnt247 = 0;
+			foreach ( $days as $dkey => $dlbl ) {
+				if ( isset( $hours[ $dkey ]['mode'] ) && $hours[ $dkey ]['mode'] === '247' ) {
+					$cnt247++;
+				}
+			}
+			$is247 = ( $cnt247 === 7 );
+		}
+		$meta_nfz = trim( (string) get_post_meta( $post_id, 'nfz', true ) );
+		$cont_nfz = strtolower( trim( (string) dp_form01_extract( $post->post_content, array( 'NFZ', 'Umowa z NFZ' ) ) ) );
+		$nfz_now  = ( $meta_nfz !== '' )
+			? in_array( strtolower( $meta_nfz ), array( '1', 'tak', 'yes', 'true', 't' ), true )
+			: in_array( $cont_nfz, array( '1', 'tak', 'yes', 'true', 't' ), true );
+
 		if ( $notice && ! empty( $notice['text'] ) ) {
 			$ntype = in_array( $notice['type'] ?? '', array( 'ok', 'warn', 'err' ), true ) ? $notice['type'] : 'warn';
 			$out  .= '<div class="dp-form01-notice ' . esc_attr( $ntype ) . '">' . esc_html( $notice['text'] ) . '</div>';
@@ -432,16 +454,19 @@ if ( ! function_exists( 'dp_form01_render' ) ) {
 		$out .= '<div><label>Kod pocztowy</label><input type="text" name="dp_kod_pocztowy" value="' . esc_attr( $kod ) . '"></div>';
 		$out .= '<div><label>Telefon</label><input type="text" name="dp_telefon" value="' . esc_attr( $telefon ) . '"></div>';
 		$out .= '</div>';
+		$out .= '<label class="dp-form01-nfz"><input type="checkbox" name="dp_nfz" value="1"' . ( $nfz_now ? ' checked' : '' ) . '> Gabinet ma umowę z NFZ</label>';
+		$out .= '<input type="hidden" name="dp_nfz_submitted" value="1">';
 
 		$out .= '<h4>Godziny otwarcia</h4>';
-		$out .= '<div class="dp-form01-hours">';
+		$out .= '<div class="dp-form01-hours" id="dp-form01-hours">';
 		foreach ( $days as $day => $label ) {
-			$row = isset( $hours[ $day ] ) ? $hours[ $day ] : array( 'mode' => 'closed', 'open' => '08:00', 'close' => '18:00' );
-			$out .= '<div class="dp-form01-hours-row">';
-			$out .= '<span>' . esc_html( $label ) . '</span>';
-			$out .= '<select name="dp_hours[' . esc_attr( $day ) . '][mode]">';
-			foreach ( array( 'open' => 'Otwarte', '247' => '24/7', 'closed' => 'Zamknięte' ) as $val => $lbl ) {
-				$out .= '<option value="' . esc_attr( $val ) . '"' . selected( $row['mode'], $val, false ) . '>' . esc_html( $lbl ) . '</option>';
+			$row      = isset( $hours[ $day ] ) ? $hours[ $day ] : array( 'mode' => 'closed', 'open' => '08:00', 'close' => '18:00' );
+			$row_mode = ( isset( $row['mode'] ) && $row['mode'] === '247' ) ? 'open' : ( isset( $row['mode'] ) ? $row['mode'] : 'closed' );
+			$out     .= '<div class="dp-form01-hours-row">';
+			$out     .= '<span>' . esc_html( $label ) . '</span>';
+			$out     .= '<select name="dp_hours[' . esc_attr( $day ) . '][mode]">';
+			foreach ( array( 'open' => 'Otwarte', 'closed' => 'Zamknięte' ) as $val => $lbl ) {
+				$out .= '<option value="' . esc_attr( $val ) . '"' . selected( $row_mode, $val, false ) . '>' . esc_html( $lbl ) . '</option>';
 			}
 			$out .= '</select>';
 			$out .= '<input type="time" name="dp_hours[' . esc_attr( $day ) . '][open]" value="' . esc_attr( $row['open'] ) . '">';
@@ -449,38 +474,23 @@ if ( ! function_exists( 'dp_form01_render' ) ) {
 			$out .= '</div>';
 		}
 		$out .= '</div>';
+		$out .= '<label class="dp-form01-247"><input type="checkbox" id="dp-form01-h247" name="dp_hours_247" value="1"' . ( $is247 ? ' checked' : '' ) . '> Czynne 24/7 — wszystkie dni (godziny powyżej nieaktywne)</label>';
+		$out .= '<script>(function(){var cb=document.getElementById("dp-form01-h247"),box=document.getElementById("dp-form01-hours");if(!cb||!box){return;}function sync(){box.classList.toggle("is-247",cb.checked);box.querySelectorAll("select,input").forEach(function(el){el.disabled=cb.checked;});}cb.addEventListener("change",sync);sync();})();</script>';
 
-		$out .= '<h4>Zakres zabiegów / specjalizacje</h4>';
-		$out .= '<input type="hidden" name="dp_specs_submitted" value="1">';
-		$out .= '<div class="dp-form01-checks">';
-		foreach ( $catalog as $key => $label ) {
-			$checked = in_array( $key, $spec_keys, true ) ? ' checked' : '';
-			$out .= '<label><input type="checkbox" name="dp_specs[]" value="' . esc_attr( $key ) . '"' . $checked . '> ' . esc_html( $label ) . '</label>';
-		}
-		$out .= '</div>';
-
-		$out .= '<h4>Deklarowane zabiegi (dla silnika doboru gabinetu)</h4>';
+		$out .= '<h4>Zakres zabiegów (zaznacz wszystkie wykonywane zabiegi)</h4>';
 		$out .= '<input type="hidden" name="dp_declared_submitted" value="1">';
-		$decl_map = array(
-			'zachowawcza'             => 'Stomatologia zachowawcza',
-			'endodoncja'              => 'Endodoncja (leczenie kanałowe)',
-			'chirurgia'               => 'Chirurgia stomatologiczna',
-			'periodontologia'         => 'Periodontologia',
-			'higienizacja'            => 'Higienizacja i profilaktyka',
-			'implantologia'           => 'Implantologia',
-			'protetyka'               => 'Protetyka',
-			'ortodoncja'              => 'Ortodoncja',
-			'estetyczna'              => 'Stomatologia estetyczna',
-			'stomatologia_dzieciecka' => 'Stomatologia dziecięca',
-			'diagnostyka_rtg_cbct'    => 'RTG / CBCT',
-		);
 		$decl_now = get_post_meta( $post_id, 'dp_services_declared', true );
-		$decl_now = is_array( $decl_now ) ? $decl_now : array();
-		$out     .= '<div class="dp-form01-checks">';
-		foreach ( $decl_map as $dk => $dl ) {
+		if ( ! is_array( $decl_now ) || empty( $decl_now ) ) {
+			$decl_now = dp_form01_parse_specs( $decl_now, $catalog );
+		}
+		if ( empty( $decl_now ) ) {
+			$decl_now = $spec_keys;
+		}
+		$out .= '<div class="dp-form01-checks">';
+		foreach ( $catalog as $dk => $dl ) {
 			$out .= '<label><input type="checkbox" name="dp_services_declared[]" value="' . esc_attr( $dk ) . '"' . ( in_array( $dk, $decl_now, true ) ? ' checked' : '' ) . '> ' . esc_html( $dl ) . '</label>';
 		}
-		$out    .= '</div>';
+		$out .= '</div>';
 		$eq_map  = array( 'cbct' => 'CBCT / tomograf', 'rtg' => 'RTG na miejscu', 'mikroskop' => 'Mikroskop', 'lampa' => 'Lampa / oświetlenie', 'skaler' => 'Skaler ultradźwiękowy', 'sedacja' => 'Sedacja / znieczulenie' );
 		$eq_now  = get_post_meta( $post_id, 'dp_equipment', true );
 		$eq_now  = is_array( $eq_now ) ? $eq_now : array();
@@ -489,12 +499,6 @@ if ( ! function_exists( 'dp_form01_render' ) ) {
 			$out .= '<label><input type="checkbox" name="dp_equipment[]" value="' . esc_attr( $ek ) . '"' . ( in_array( $ek, $eq_now, true ) ? ' checked' : '' ) . '> ' . esc_html( $el ) . '</label>';
 		}
 		$out     .= '</div>';
-		$days_now = (int) get_post_meta( $post_id, 'dp_slot_days', true );
-		$out     .= '<label>Najbliższy wolny termin (deklaracja)</label><select name="dp_slot_days">';
-		foreach ( array( 0 => '— nie podano —', 1 => 'w ciągu 1 dnia', 3 => 'w ciągu 3 dni', 7 => 'w ciągu tygodnia', 14 => 'w ciągu 2 tygodni', 30 => 'w ciągu miesiąca' ) as $dv => $dl2 ) {
-			$out .= '<option value="' . esc_attr( (string) $dv ) . '"' . selected( $days_now, $dv, false ) . '>' . esc_html( $dl2 ) . '</option>';
-		}
-		$out .= '</select>';
 
 		$out .= '<h4>Widełki cenowe (opcjonalnie, PLN)</h4>';
 		$out .= '<p class="dp-form01-hint">Rabat DentPilot: wybierz rabat dla pacjentów DentPilot przy każdym zabiegu (dotyczy gabinetów w programie partnerskim — aktywacja po stronie DentPilot).</p>';
@@ -506,14 +510,13 @@ if ( ! function_exists( 'dp_form01_render' ) ) {
 			$out .= '<div class="dp-form01-price-row">';
 			$out .= '<span>' . esc_html( $label ) . '</span>';
 			$out .= '<input type="hidden" name="dp_prices[' . $pi . '][service]" value="' . esc_attr( $key ) . '">';
-			$out .= '<input type="number" min="0" step="1" name="dp_prices[' . $pi . '][min]" value="' . esc_attr( (string) $row['min'] ) . '" placeholder="od (zł)">';
-			$out .= '<input type="number" min="0" step="1" name="dp_prices[' . $pi . '][max]" value="' . esc_attr( (string) $row['max'] ) . '" placeholder="do (zł)">';
-			/* E4.5: rabat DentPilot per zabieg — 4 opcje: bez / 3 / 5 / 10% */
-			$out .= '<select name="dp_prices[' . $pi . '][discount]" aria-label="' . esc_attr( 'Rabat DentPilot: ' . $label ) . '">';
-			foreach ( array( 0 => 'bez rabatu', 3 => 'rabat 3%', 5 => 'rabat 5%', 10 => 'rabat 10%' ) as $dv => $dl ) {
-				$out .= '<option value="' . esc_attr( (string) $dv ) . '"' . selected( $disc, $dv, false ) . '>' . esc_html( $dl ) . '</option>';
+			$out .= '<input type="number" min="0" step="1" name="dp_prices[' . $pi . '][min]" value="' . esc_attr( (string) $row['min'] ) . '" placeholder="od (zł)" aria-label="' . esc_attr( 'Cena od (zł): ' . $label ) . '">';
+			/* v0.12: rabat DentPilot per zabieg — radioboxy w linii: bez / −3% / −5% / −10% */
+			$out .= '<div class="dp-form01-disc" role="radiogroup" aria-label="' . esc_attr( 'Rabat DentPilot: ' . $label ) . '">';
+			foreach ( array( 0 => 'bez rabatu', 3 => '&minus;3%', 5 => '&minus;5%', 10 => '&minus;10%' ) as $dv => $dl ) {
+				$out .= '<label><input type="radio" name="dp_prices[' . $pi . '][discount]" value="' . esc_attr( (string) $dv ) . '"' . checked( $disc, $dv, false ) . '> ' . $dl . '</label>';
 			}
-			$out .= '</select>';
+			$out .= '</div>';
 			$out .= '</div>';
 			$pi++;
 		}

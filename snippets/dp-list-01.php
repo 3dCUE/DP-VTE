@@ -406,6 +406,8 @@ function dp_render_gabinetow_v7( $atts ) {
 		'higienizacja'            => array( 'label' => 'Higienizacja i profilaktyka', 'min' => 250, 'max' => 600, 'step' => 50, 'default' => 400, 'fallback_price' => 300 ),
 		'stomatologia_dziecieca'  => array( 'label' => 'Stomatologia dziecięca', 'min' => 200, 'max' => 500, 'step' => 50, 'default' => 350, 'fallback_price' => 250 ),
 		'diagnostyka_rtg_cbct'    => array( 'label' => 'Diagnostyka RTG', 'min' => 100, 'max' => 400, 'step' => 50, 'default' => 250, 'fallback_price' => 150 ),
+		'sedacja_podtlenek'       => array( 'label' => 'Sedacja / leczenie w znieczuleniu', 'min' => 300, 'max' => 1500, 'step' => 50, 'default' => 600, 'fallback_price' => 500 ),
+		'nagly_bol_dyzur'         => array( 'label' => 'Nagły ból / wizyty awaryjne', 'min' => 150, 'max' => 600, 'step' => 50, 'default' => 350, 'fallback_price' => 250 ),
 	);
 
 	$html  = '<div class="dp-wrap" id="dp-lista-box">';

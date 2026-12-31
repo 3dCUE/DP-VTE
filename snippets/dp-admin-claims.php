@@ -147,6 +147,96 @@ function dp_admin_claims_handle_partner_toggle() {
 	exit;
 }
 
+add_action( 'admin_init', 'dp_admin_claims_handle_backfill_services' );
+function dp_admin_claims_handle_backfill_services() {
+	if ( ! is_admin() ) {
+		return;
+	}
+	$action = isset( $_GET['action'] ) ? sanitize_key( wp_unslash( $_GET['action'] ) ) : '';
+	if ( $action !== 'dp_backfill_services' ) {
+		return;
+	}
+	check_admin_referer( 'dp_backfill_services' );
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( 'Brak uprawnień.', 403 );
+	}
+	$ids = get_posts(
+		array(
+			'post_type'      => 'placowka',
+			'post_status'    => 'any',
+			'posts_per_page' => -1,
+			'fields'         => 'ids',
+		)
+	);
+	$map = array(
+		'konsultacja'             => 'stomatologia_ogolna',
+		'zachowawcza'             => 'stomatologia_ogolna',
+		'zachowawczy'             => 'stomatologia_ogolna',
+		'stomatologia_ogolna'     => 'stomatologia_ogolna',
+		'endodoncja'              => 'endodoncja',
+		'endodoncja_mikroskopowa' => 'endodoncja_mikroskopowa',
+		'chirurgia'               => 'chirurgia',
+		'periodontologia'         => 'periodontologia',
+		'implantologia'           => 'implantologia',
+		'protetyka'               => 'protetyka',
+		'ortodoncja'              => 'ortodoncja',
+		'ortodoncja_nakladkowa'   => 'ortodoncja_nakladkowa',
+		'wybielanie'              => 'wybielanie',
+		'estetyczna'              => 'estetyka_licowki',
+		'estetyka_licowki'        => 'estetyka_licowki',
+		'higienizacja'            => 'higienizacja',
+		'stomatologia_dzieciecka' => 'stomatologia_dzieciecka',
+		'diagnostyka_rtg_cbct'    => 'diagnostyka_rtg_cbct',
+	);
+	$updated = 0;
+	foreach ( (array) $ids as $pid ) {
+		$post = get_post( $pid );
+		if ( ! $post ) {
+			continue;
+		}
+		$decl = get_post_meta( $pid, 'dp_services_declared', true );
+		$spec = get_post_meta( $pid, 'specjalizacje', true );
+		if ( ( is_array( $decl ) && ! empty( $decl ) ) || ( is_array( $spec ) && ! empty( $spec ) ) ) {
+			continue;
+		}
+		if ( is_string( $spec ) && $spec !== '' && $spec !== 'zachowawcza' ) {
+			continue;
+		}
+		$found = array();
+		if ( preg_match_all( '/Cena\s+([a-z0-9_]+)\s+od\s*:\s*(\d+)/i', (string) $post->post_content, $m, PREG_SET_ORDER ) ) {
+			foreach ( $m as $row ) {
+				$k = sanitize_key( $row[1] );
+				if ( isset( $map[ $k ] ) && (int) $row[2] > 0 ) {
+					$found[ $map[ $k ] ] = true;
+				}
+			}
+		}
+		$keys = array_keys( $found );
+		if ( empty( $keys ) ) {
+			continue;
+		}
+		update_post_meta( $pid, 'specjalizacje', $keys );
+		update_post_meta( $pid, 'dp_services_declared', $keys );
+		$updated++;
+	}
+	set_transient( 'dp_admin_claim_notice_' . get_current_user_id(), array( 'type' => 'updated', 'msg' => 'Uzupełniono „Zakres zabiegów” na podstawie cen z treści — placówki: ' . $updated . '.' ), 120 );
+	wp_safe_redirect( admin_url( 'edit.php?post_type=placowka' ) );
+	exit;
+}
+
+add_action( 'admin_notices', 'dp_admin_claims_backfill_button' );
+function dp_admin_claims_backfill_button() {
+	$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+	if ( ! $screen || $screen->id !== 'edit-placowka' || ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+	$url = wp_nonce_url(
+		add_query_arg( array( 'action' => 'dp_backfill_services' ), admin_url( 'edit.php?post_type=placowka' ) ),
+		'dp_backfill_services'
+	);
+	echo '<div class="notice notice-info"><p><strong>DP:</strong> jednorazowe uzupełnienie „Zakres zabiegów” na podstawie cen z treści importu: <a class="button button-small" href="' . esc_url( $url ) . '">Uzupełnij zabiegi z cen</a></p></div>';
+}
+
 add_action( 'admin_init', 'dp_admin_claims_handle_action' );
 function dp_admin_claims_handle_action() {
 	if ( ! is_admin() ) {
@@ -184,6 +274,7 @@ function dp_admin_claims_handle_action() {
 		'adres',
 		'kod_pocztowy',
 		'telefon',
+		'nfz',
 		'godziny_dni_json',
 		'godziny_otwarcia',
 		'czy_24h',

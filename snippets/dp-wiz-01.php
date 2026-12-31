@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 if ( ! defined( 'DP_WIZ01_VERSION' ) ) {
-	define( 'DP_WIZ01_VERSION', '1.1' );
+	define( 'DP_WIZ01_VERSION', '1.2' );
 }
 
 if ( ! function_exists( 'dp_wiz01_catalog' ) ) {
@@ -28,6 +28,8 @@ if ( ! function_exists( 'dp_wiz01_catalog' ) ) {
 			'estetyczna'              => 'Stomatologia estetyczna',
 			'stomatologia_dzieciecka' => 'Stomatologia dziecięca',
 			'diagnostyka_rtg_cbct'    => 'RTG / CBCT',
+			'sedacja_podtlenek'       => 'Sedacja / leczenie w znieczuleniu',
+			'nagly_bol_dyzur'         => 'Nagły ból / wizyty awaryjne',
 		);
 	}
 }
@@ -326,9 +328,7 @@ if ( ! function_exists( 'dp_wiz01_render' ) ) {
 		$raw_nfz  = ( $claimed && $meta_nfz !== '' ) ? $meta_nfz : ( $cont_nfz !== '' ? $cont_nfz : $meta_nfz );
 		$is_nfz   = in_array( strtolower( trim( (string) $raw_nfz ) ), array( '1', 'true', 'tak', 'yes', 't' ), true );
 
-		$slot_days   = (int) get_post_meta( $post_id, 'dp_slot_days', true );
-		$slot_labels = array( 1 => 'w ciągu 1 dnia', 3 => 'w ciągu 3 dni', 7 => 'w ciągu tygodnia', 14 => 'w ciągu 2 tygodni', 30 => 'w ciągu miesiąca' );
-		$slot_label  = isset( $slot_labels[ $slot_days ] ) ? $slot_labels[ $slot_days ] : '';
+		/* v0.12: „Najbliższy termin” (dp_slot_days) usunięty — brak źródła danych */
 
 		/* Ceny: po przejęciu wizytówki — cennik_widelki (z rabatem), wcześniej — ceny z treści importu. */
 		$widelki  = $claimed ? get_post_meta( $post_id, 'cennik_widelki', true ) : '';
@@ -348,9 +348,6 @@ if ( ! function_exists( 'dp_wiz01_render' ) ) {
 		if ( $is_nfz ) {
 			$badges[] = '<span class="dp-wiz-badge dp-wiz-nfz">Umowa z NFZ</span>';
 		}
-		if ( $slot_label !== '' ) {
-			$badges[] = '<span class="dp-wiz-badge dp-wiz-slot">Najbliższy termin: ' . esc_html( $slot_label ) . '</span>';
-		}
 
 		$rows_html  = '<div class="dp-wiz-row"><span class="dp-wiz-k">Adres</span><span class="dp-wiz-v">' . esc_html( $adres !== '' ? $adres : '—' ) . '</span></div>';
 		if ( $email !== '' ) {
@@ -368,7 +365,7 @@ if ( ! function_exists( 'dp_wiz01_render' ) ) {
 		$decl        = is_array( $decl ) ? $decl : array();
 		$decl_labels = array();
 		foreach ( $decl as $dk ) {
-			$dk = sanitize_key( $dk );
+			$dk = dp_wiz01_canon( $dk );
 			if ( isset( $catalog[ $dk ] ) && ! in_array( $catalog[ $dk ], $decl_labels, true ) ) {
 				$decl_labels[] = $catalog[ $dk ];
 			}
