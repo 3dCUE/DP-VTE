@@ -1,8 +1,8 @@
 <?php
 /**
  * DP-WIZ-01: Wizytówka gabinetu na froncie (single `placowka`).
- * - badge'y: „Wizytówka zweryfikowana” (owner_email) / „Dane z rejestru publicznego”, „Program partnerski DentPilot” (dp_partner),
- *   rabat DentPilot z `cennik_widelki` (0/3/5/10%), „Umowa z NFZ”, „Najbliższy termin”;
+ * - v1.3: badge'y: „Dane z rejestru publicznego” (dla nieprzejętych), „z DentPilot nawet X% taniej” (rabat z `cennik_widelki`), „Umowa z NFZ”;
+ *   usunięte badge weryfikacji i programu partnerskiego; blok „Umów wizytę” (formularz → AJAX `dp_booking_submit` w DP-BOOK-01);
  * - dane z meta (aktualne po przejęciu wizytówki) zamiast surowych linii post_content z importu;
  * - fallback: pola z post_content (Adres, Godziny, NFZ, Telefon, Email, Strona, Cena <klucz> od, Specjalizacje).
  * Status docelowy: ACTIVE

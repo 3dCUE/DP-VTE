@@ -115,7 +115,6 @@ function forbidden(src, needle, label) {
     'dp_wiz01_price_rows',
     'dp_wiz01_format_hours',
     'dp_wiz01_clean_content',
-    'Wizytówka zweryfikowana',
     'z DentPilot nawet',
     'dp_wiz01_compact_hours',
     'Umowa z NFZ',
@@ -125,7 +124,7 @@ function forbidden(src, needle, label) {
     'Zarządzaj wizytówką',
     'Umów wizytę',
     'dp_booking_submit',
-    'dp_book-form',
+    'dp-book-form',
   ].forEach((s) => must(w, s));
   /* v0.13: badge „Wizytówka zweryfikowana” i „Program partnerski DentPilot” usunięte */
   forbidden(w, 'Wizytówka zweryfikowana', 'v0.13: bez badge „zweryfikowana”');

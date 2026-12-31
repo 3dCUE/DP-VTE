@@ -10,7 +10,7 @@
  * v7.1: dp_list_parse_spec_list (odporność na puste/śmieciowe meta SCF specjalizacje).
  * v7.2: funkcja główna przemianowana na dp_render_gabinetow_v7 + guard function_exists
  *       (zapobiega "Cannot redeclare" przy starym snippecie DP-LIST-01 v6).
- * v7.6: badge'y „Wizytówka zweryfikowana”, „Program partnerski” + rabat DentPilot z `cennik_widelki`, ceny z cennik_widelki po przejęciu,
+ * v7.6: badge'y weryfikacji i programu partnerskiego (usunięte w v7.9) + rabat DentPilot z `cennik_widelki`, ceny z cennik_widelki po przejęciu,
  *       telefon z meta `telefon` (wycofane w v7.7 — telefon ukryty).
  * v7.7 (v0.11): kolejność kart — gabinety w programie partnerskim najpierw (alfabetycznie), potem pozostałe;
  *       godziny sklejane (Pn–Pt / Sb / Nd); numer telefonu ukryty (kontakt przez DentPilot); tag rabatu przy cenie usługi.
