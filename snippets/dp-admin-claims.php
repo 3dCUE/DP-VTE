@@ -224,19 +224,6 @@ function dp_admin_claims_handle_backfill_services() {
 	exit;
 }
 
-add_action( 'admin_notices', 'dp_admin_claims_backfill_button' );
-function dp_admin_claims_backfill_button() {
-	$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
-	if ( ! $screen || $screen->id !== 'edit-placowka' || ! current_user_can( 'manage_options' ) ) {
-		return;
-	}
-	$url = wp_nonce_url(
-		add_query_arg( array( 'action' => 'dp_backfill_services' ), admin_url( 'edit.php?post_type=placowka' ) ),
-		'dp_backfill_services'
-	);
-	echo '<div class="notice notice-info"><p><strong>DP:</strong> jednorazowe uzupełnienie „Zakres zabiegów” na podstawie cen z treści importu: <a class="button button-small" href="' . esc_url( $url ) . '">Uzupełnij zabiegi z cen</a></p></div>';
-}
-
 add_action( 'admin_init', 'dp_admin_claims_handle_action' );
 function dp_admin_claims_handle_action() {
 	if ( ! is_admin() ) {
@@ -378,6 +365,14 @@ function dp_admin_claims_filter_dropdown( $post_type ) {
 		<option value="pending_review" <?php selected( $current, 'pending_review' ); ?>>Tylko oczekujące (pending_review)</option>
 	</select>
 	<?php
+	/* v0.12.1: przycisk backfill w pasku filtrów (zawsze widoczny — niezależnie od admin notices) */
+	if ( current_user_can( 'manage_options' ) ) {
+		$bf_url = wp_nonce_url(
+			add_query_arg( array( 'action' => 'dp_backfill_services' ), admin_url( 'edit.php?post_type=placowka' ) ),
+			'dp_backfill_services'
+		);
+		echo '<a class="button" style="margin-left:6px;" href="' . esc_url( $bf_url ) . '">Uzupełnij zabiegi z cen</a>';
+	}
 }
 
 add_action( 'pre_get_posts', 'dp_admin_claims_apply_filter' );
