@@ -1,6 +1,8 @@
 <?php
 /**
- * DP-LIST-01: Lista gabinetów i nowoczesny panel filtrów (v7.7 - partnerzy najpierw, godziny sklejone, bez telefonu, tag rabatu)
+ * DP-LIST-01: Lista gabinetów i nowoczesny panel filtrów (v7.8 - usługi z meta przed treścią, czytelny wyświetlacz)
+ * v7.8 (v0.12.2): kolejność źródeł usług: `dp_services_declared` → `specjalizacje` → `zakres_zabiegow` → treść (backfill działa na filtrach);
+ *       karty: scalanie wariantów podrzędnych (endodoncja_mikroskopowa → endodoncja itd.) i priorytet kolejności usług.
  * Zmiany v7: flagi godzin (HH:MM + H.MM), data-niedziela, NFZ z post_content dla nieprzejętych,
  * poprawione parsowanie cen (Cena <klucz> od), pomijanie nieznanych specjalizacji.
  * v7.1: dp_list_parse_spec_list (odporność na puste/śmieciowe meta SCF specjalizacje).
@@ -571,13 +573,15 @@ function dp_render_gabinetow_v7( $atts ) {
 				$prices_data[ $sk ] = $p;
 			}
 
-			// Specjalizacje: dla nieprzejętych priorytet ma treść; po przejęciu — meta.
+			/* v7.8 (v0.12.2): usługi z meta (backfill / formularz) mają pierwszeństwo; treść tylko fallback */
+			$meta_decl     = get_post_meta( $pid, 'dp_services_declared', true );
 			$meta_specs_1  = get_post_meta( $pid, 'specjalizacje', true );
 			$meta_specs_2  = get_post_meta( $pid, 'zakres_zabiegow', true );
 			$content_specs = dp_list_extract_content_field( $content, array( 'Specjalizacje' ) );
-			$spec_sources  = ( $owner_email !== '' )
-				? array( $meta_specs_1, $meta_specs_2, $content_specs )
-				: array( $content_specs, $meta_specs_1, $meta_specs_2 );
+			$spec_sources  = array_values( array_filter( array( $meta_decl, $meta_specs_1, $meta_specs_2, $content_specs ), function ( $v ) { return ! empty( $v ); } ) );
+			if ( empty( $spec_sources ) ) {
+				$spec_sources = array( $content_specs );
+			}
 			$raw_specs = array();
 			foreach ( $spec_sources as $spec_src ) {
 				$keys = dp_list_parse_spec_list( $spec_src, $services_map );
@@ -599,6 +603,37 @@ function dp_render_gabinetow_v7( $atts ) {
     if ( empty( $service_keys ) ) {
         $service_keys = array( 'zachowawcza' );
     }
+		/* v7.8: czytelny wyświetlacz — scal warianty podrzędne z usługą główną i ustaw kolejność */
+		$parent_map = array(
+			'zachowawczy'             => 'zachowawcza',
+			'stomatologia_ogolna'     => 'zachowawcza',
+			'endodoncja_mikroskopowa' => 'endodoncja',
+			'ortodoncja_nakladkowa'   => 'ortodoncja',
+			'estetyka_licowki'        => 'estetyczna',
+			'wybielanie'              => 'estetyczna',
+			'zachowawcza'             => 'zachowawcza',
+		);
+		$display_keys = array();
+		foreach ( $service_keys as $sk0 ) {
+			$pk = isset( $parent_map[ $sk0 ] ) ? $parent_map[ $sk0 ] : $sk0;
+			if ( isset( $services_map[ $pk ] ) && ! in_array( $pk, $display_keys, true ) ) {
+				$display_keys[] = $pk;
+			}
+		}
+		$svc_prio = array( 'zachowawcza', 'endodoncja', 'chirurgia', 'periodontologia', 'higienizacja', 'implantologia', 'protetyka', 'ortodoncja', 'estetyczna', 'stomatologia_dzieciecka', 'diagnostyka_rtg_cbct', 'sedacja_podtlenek', 'nagly_bol_dyzur' );
+		usort(
+			$display_keys,
+			function ( $a, $b ) use ( $svc_prio ) {
+				$ia = array_search( $a, $svc_prio, true );
+				$ib = array_search( $b, $svc_prio, true );
+				$ia = false === $ia ? 99 : $ia;
+				$ib = false === $ib ? 99 : $ib;
+				return $ia <=> $ib;
+			}
+		);
+		if ( empty( $display_keys ) ) {
+			$display_keys = array( 'zachowawcza' );
+		}
 
 			$inferred    = dp_list_infer_hours_flags( $godziny );
 			$prefer_meta = ( $owner_email !== '' );
@@ -670,7 +705,7 @@ function dp_render_gabinetow_v7( $atts ) {
 			$html .= '<div class="dp-services-list">';
 			$count_items  = 0;
 			$seen_service = array();
-			foreach ( (array) $raw_specs as $sp_key ) {
+			foreach ( (array) $display_keys as $sp_key ) {
 				$clean_key = sanitize_key( $sp_key );
 				if ( $clean_key === '' || isset( $seen_service[ $clean_key ] ) || ! isset( $services_map[ $clean_key ] ) ) {
 					continue;

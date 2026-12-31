@@ -134,7 +134,7 @@ function forbidden(src, needle, label) {
 /* --- DP-LIST-01 v7.7: partnerzy najpierw, godziny sklejone, bez telefonu, tag rabatu --- */
 {
   const l = read('../snippets/dp-list-01.php');
-  ['v7.7', 'dp_list_parse_widelki', 'dp_list_compact_hours', 'Wizytówka zweryfikowana', 'Program partnerski', 'z DentPilot nawet', 'widelki_use', 'z DentPilot &minus;'].forEach((s) => must(l, s));
+  ['v7.8', 'dp_list_parse_widelki', 'dp_list_compact_hours', 'Wizytówka zweryfikowana', 'Program partnerski', 'z DentPilot nawet', 'widelki_use', 'z DentPilot &minus;', '$meta_decl', '$display_keys'].forEach((s) => must(l, s));
   forbidden(l, "get_post_meta( $pid, 'telefon'", 'v7.7: telefon ukryty na liście');
 }
 
