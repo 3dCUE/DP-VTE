@@ -6,6 +6,11 @@
 - **Po podmianie `DP-PWA-01` v1.1 (test live 2026-12-29):** `/manifest.webmanifest` → **200** `application/manifest+json`, `/sw.js` → **200** `application/javascript`, `/dp-icon.svg` → **200** `image/svg+xml` — **PWA działa**.
 - **`DP-SEC-04` v2:** dodane `header_remove( 'X-Powered-By' )` (`send_headers` priorytet 0 + `admin_init`) — usunięcie `X-Powered-By: PHP/8.5` z nagłówków (do wgrania; po wgraniu sprawdzić live). Uwaga: nagłówek `Server: Apache` wymaga zmiany `ServerTokens Prod` w konfiguracji Apache (poza PHP).
 
+## 2026-12-29 — v0.13.2 (`DP-LIST-01` v7.11): cena i rabat w osobnych liniach po prawej + wyśrodkowane przyciski stopki
+- Wiersz usługi: **„od X zł”** i **„z DentPilot X% taniej”** w osobnych liniach (`display:block` w kontenerze `float:right;text-align:right`) — jedna pod drugą przy prawej krawędzi.
+- Stopka karty: `.dp-foot` → `display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:8px`, przyciski z `text-align:center` (Mapa / Dojazd, Umów wizytę, Zarządzaj wizytówką).
+- Testy: `e2-snippets` list must → v7.11 (`display:block`, `justify-content:center`); `php -l` OK. **Do wgrania: `DP-LIST-01` v7.11 + purge; potem push (ahead 8).**
+
 ## 2026-12-29 — v0.13.1 (`DP-LIST-01` v7.10): szlif wyglądu kart gabinetów
 - **„Zarządzaj wizytówką”** w stopce karty → przycisk konturowy (transparentne tło, `border:1px solid #64748b`, padding 7×12, radius 7) — jak pozostałe przyciski obok.
 - **Zebra wierszy usług** ciemniejsza od tła karty: `#eef2f7` / `#f8fafc` (było `#ffffff` / `#f8fafc`).

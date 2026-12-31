@@ -1,8 +1,7 @@
 <?php
 /**
- * DP-LIST-01: Lista gabinetów i nowoczesny panel filtrów (v7.10 - szlif wyglądu kart: przycisk konturowy „Zarządzaj wizytówką”, ciemniejsza zebra usług, rabat „z DentPilot X% taniej” bez ramki/tła)
- * v7.10 (v0.13.1): stopka karty — „Zarządzaj wizytówką” jako przycisk konturowy (transparentne tło, border 1px); wiersze usług ciemniejsze niż tło karty;
- *       rabat w linii ceny: „z DentPilot X% taniej” (bez ramki i tła), zawijanie do 2. linii wyrównane do prawej (float:right).
+ * DP-LIST-01: Lista gabinetów i nowoczesny panel filtrów (v7.11 - cena i rabat w osobnych liniach po prawej, przyciski w stopce wyśrodkowane)
+ * v7.11 (v0.13.2): wiersz usługi — „od X zł” i „z DentPilot X% taniej” w osobnych liniach (bloki w kontenerze float:right); stopka karty — przyciski wyśrodkowane.
  * v7.9 (v0.13): karty bez badge weryfikacji i programu partnerskiego; wiersz usługi: „od X zł” + chip „z DentPilot −Y%” (bez ceny po rabacie);
  *       zebra wierszy usług; stopka cen: „Ceny minimalne gabinetu” dla przejętych (regionalne dla nieprzejętych); link „Umów wizytę” → wizytówka#umow.
  * v7.8 (v0.12.2): kolejność źródeł usług: `dp_services_declared` → `specjalizacje` → `zakres_zabiegow` → treść (backfill działa na filtrach);
@@ -714,14 +713,14 @@ function dp_render_gabinetow_v7( $atts ) {
 				$s_price = isset( $prices_data[ $clean_key ] ) ? $prices_data[ $clean_key ] : $prices_data['zachowawcza'];
 				$wk      = isset( $w_aliases[ $clean_key ] ) ? $w_aliases[ $clean_key ] : $clean_key;
 				$s_disc  = ( $is_partner && isset( $card_discs[ $wk ] ) ) ? (int) $card_discs[ $wk ] : 0;
-				/* v7.10: rabat w linii ceny — „z DentPilot X% taniej” (bez ramki/tła), blok ceny float:right (zawija się do 2. linii po prawej) */
+				/* v7.11: cena i rabat w OSOBNYCH liniach, oba przy prawej krawędzi (bloki w kontenerze float:right) */
 				$row_bg = ( $count_items % 2 === 0 ) ? '#eef2f7' : '#f8fafc';
 				$html  .= '<div class="dp-service-row" style="background:' . $row_bg . ';padding:5px 8px;border-radius:6px;overflow:hidden;">';
 				$html  .= '<span class="dp-serv-name" style="float:left;max-width:52%;">' . esc_html( $s_label ) . '</span>';
 				$html  .= '<span style="float:right;text-align:right;">';
-				$html  .= '<span class="dp-serv-price" style="color:#0284c7; font-weight:700;white-space:nowrap;">od ' . intval( $s_price ) . ' zł</span>';
+				$html  .= '<span class="dp-serv-price" style="display:block;color:#0284c7; font-weight:700;white-space:nowrap;text-align:right;">od ' . intval( $s_price ) . ' zł</span>';
 				if ( $s_disc > 0 && intval( $s_price ) > 0 ) {
-					$html .= ' <span style="color:#b45309;font-weight:700;">z DentPilot ' . $s_disc . '% taniej</span>';
+					$html .= '<span style="display:block;color:#b45309;font-weight:700;white-space:nowrap;text-align:right;">z DentPilot ' . $s_disc . '% taniej</span>';
 				}
 				$html .= '</span><span style="clear:both;display:block;"></span></div>';
 				$count_items++;
@@ -741,11 +740,12 @@ function dp_render_gabinetow_v7( $atts ) {
 
 			$single_url = get_permalink( $pid );
 			$html .= '<p class="dp-meta dp-dist-line" style="display:none; color:#0284c7; font-weight:600; margin-top:4px;"></p>';
-			$html .= '<div class="dp-foot"><a class="dp-map-btn" href="' . esc_url( $map_url ) . '" target="_blank" rel="noopener noreferrer">Mapa / Dojazd</a>';
+			$html .= '<div class="dp-foot" style="display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:8px;">';
+			$html .= '<a class="dp-map-btn" style="text-align:center;" href="' . esc_url( $map_url ) . '" target="_blank" rel="noopener noreferrer">Mapa / Dojazd</a>';
 			if ( $single_url ) {
-				$html .= '<a class="dp-book-btn" style="background:#0f172a;color:#fff;padding:7px 12px;border-radius:7px;text-decoration:none;font-size:13px;font-weight:700;" href="' . esc_url( $single_url . '#umow' ) . '">Umów wizytę</a>';
+				$html .= '<a class="dp-book-btn" style="text-align:center;background:#0f172a;color:#fff;padding:7px 12px;border-radius:7px;text-decoration:none;font-size:13px;font-weight:700;" href="' . esc_url( $single_url . '#umow' ) . '">Umów wizytę</a>';
 			}
-			$html .= '<a class="dp-edit-link" style="display:inline-block;background:transparent;border:1px solid #64748b;color:#334155;padding:7px 12px;border-radius:7px;text-decoration:none;font-size:13px;font-weight:600;" href="' . esc_url( $manage_url ) . '" rel="nofollow">Zarządzaj wizytówką</a></div></div>';
+			$html .= '<a class="dp-edit-link" style="text-align:center;display:inline-block;background:transparent;border:1px solid #64748b;color:#334155;padding:7px 12px;border-radius:7px;text-decoration:none;font-size:13px;font-weight:600;" href="' . esc_url( $manage_url ) . '" rel="nofollow">Zarządzaj wizytówką</a></div></div>';
 		}
 		wp_reset_postdata();
 		$html .= '</div>';
