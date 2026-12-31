@@ -1,7 +1,8 @@
 <?php
 /**
  * DP-SCHEMA-01: JSON-LD Dentist dla wizytówek + atrybucja OSM (ODbL) w stopce.
- * v2 (v0.10): JSON-LD preferuje meta (adres, telefon, godziny_otwarcia) — dane aktualne po przejęciu wizytówki.
+ * v2 (v0.10): JSON-LD preferuje meta (adres, godziny_otwarcia) — dane aktualne po przejęciu wizytówki.
+ * v3 (v0.11): numer telefonu nie jest publikowany (kontakt wyłącznie przez DentPilot — bez omijania systemu).
  * Status docelowy: ACTIVE
  */
 if ( ! defined( 'ABSPATH' ) ) {
@@ -65,12 +66,7 @@ if ( ! function_exists( 'dp_schema_placowka_jsonld' ) ) {
 				'longitude' => $lon,
 			);
 		}
-		$telefon_meta = trim( (string) get_post_meta( $post_id, 'telefon', true ) );
-		if ( $telefon_meta !== '' ) {
-			$data['telephone'] = $telefon_meta;
-		} elseif ( preg_match( '/Telefon:\s*([^<]+)/i', $content, $m ) ) {
-			$data['telephone'] = trim( $m[1] );
-		}
+		/* v3: numer telefonu nie jest publikowany w JSON-LD (kontakt przez DentPilot) */
 		if ( preg_match( '/Email:\s*([^<]+)/i', $content, $m ) ) {
 			$data['email'] = trim( $m[1] );
 		}

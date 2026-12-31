@@ -1,13 +1,15 @@
 <?php
 /**
- * DP-LIST-01: Lista gabinetów i nowoczesny panel filtrów (v7.6 - wizytówki: zweryfikowana/partner/rabat, ceny z cennik_widelki)
+ * DP-LIST-01: Lista gabinetów i nowoczesny panel filtrów (v7.7 - partnerzy najpierw, godziny sklejone, bez telefonu, tag rabatu)
  * Zmiany v7: flagi godzin (HH:MM + H.MM), data-niedziela, NFZ z post_content dla nieprzejętych,
  * poprawione parsowanie cen (Cena <klucz> od), pomijanie nieznanych specjalizacji.
  * v7.1: dp_list_parse_spec_list (odporność na puste/śmieciowe meta SCF specjalizacje).
  * v7.2: funkcja główna przemianowana na dp_render_gabinetow_v7 + guard function_exists
  *       (zapobiega "Cannot redeclare" przy starym snippecie DP-LIST-01 v6).
- * v7.6: badge'y „Wizytówka zweryfikowana”, „Program partnerski”, „−X% rabat DentPilot” (dp_partner + cennik_widelki),
- *       ceny z cennik_widelki po przejęciu wizytówki, telefon z meta `telefon`.
+ * v7.6: badge'y „Wizytówka zweryfikowana”, „Program partnerski” + rabat DentPilot z `cennik_widelki`, ceny z cennik_widelki po przejęciu,
+ *       telefon z meta `telefon` (wycofane w v7.7 — telefon ukryty).
+ * v7.7 (v0.11): kolejność kart — gabinety w programie partnerskim najpierw (alfabetycznie), potem pozostałe;
+ *       godziny sklejane (Pn–Pt / Sb / Nd); numer telefonu ukryty (kontakt przez DentPilot); tag rabatu przy cenie usługi.
  * Status docelowy: ACTIVE
  */
 if ( ! defined( 'ABSPATH' ) ) {
@@ -202,9 +204,89 @@ if ( ! function_exists( 'dp_list_infer_hours_flags' ) ) {
 	}
 }
 
+if ( ! function_exists( 'dp_list_compact_hours' ) ) {
+	/** v7.7: skleja dni o tych samych godzinach (Pn..Pt → „pn-pt: 08:00-18:00”, Sb / Nd osobno). */
+	function dp_list_compact_hours( $text ) {
+		$text = trim( (string) $text );
+		if ( $text === '' ) {
+			return '';
+		}
+		$order = array( 'pn' => 0, 'wt' => 1, 'sr' => 2, 'czw' => 3, 'pt' => 4, 'sb' => 5, 'nd' => 6 );
+		$alias = array(
+			'pn' => 'pn', 'pon' => 'pn', 'poniedziałek' => 'pn', 'poniedzialek' => 'pn',
+			'wt' => 'wt', 'wto' => 'wt', 'wtorek' => 'wt',
+			'sr' => 'sr', 'śr' => 'sr', 'środa' => 'sr', 'sroda' => 'sr',
+			'czw' => 'czw', 'cz' => 'czw', 'czwartek' => 'czw',
+			'pt' => 'pt', 'pią' => 'pt', 'piatek' => 'pt', 'piątek' => 'pt',
+			'sb' => 'sb', 'sob' => 'sb', 'sobota' => 'sb',
+			'nd' => 'nd', 'niedz' => 'nd', 'niedziela' => 'nd',
+		);
+		$days = array();
+		$raw  = array();
+		foreach ( preg_split( '/[,;]+/', $text ) as $seg ) {
+			$seg = trim( $seg );
+			if ( $seg === '' ) {
+				continue;
+			}
+			if ( ! preg_match( '/^([^\s:]+)\s*:\s*(.+)$/u', $seg, $m ) ) {
+				$raw[] = $seg;
+				continue;
+			}
+			$tok = mb_strtolower( trim( $m[1] ), 'UTF-8' );
+			$val = trim( $m[2] );
+			if ( $tok === 'pn-pt' || $tok === 'pn–pt' ) {
+				foreach ( array( 'pn', 'wt', 'sr', 'czw', 'pt' ) as $d ) {
+					$days[ $d ] = $val;
+				}
+				continue;
+			}
+			if ( isset( $alias[ $tok ] ) ) {
+				$days[ $alias[ $tok ] ] = $val;
+			} else {
+				$raw[] = $seg;
+			}
+		}
+		if ( empty( $days ) ) {
+			return $text;
+		}
+		$seq = array();
+		foreach ( $order as $d => $i ) {
+			if ( isset( $days[ $d ] ) ) {
+				$seq[] = array( $d, $days[ $d ] );
+			}
+		}
+		$groups = array();
+		foreach ( $seq as $pair ) {
+			$last = count( $groups ) - 1;
+			if ( $last >= 0 && $groups[ $last ][1] === $pair[1] && $order[ $groups[ $last ][2] ] + 1 === $order[ $pair[0] ] ) {
+				$groups[ $last ][2] = $pair[0];
+			} else {
+				$groups[] = array( $pair[0], $pair[1], $pair[0] );
+			}
+		}
+		$out = array();
+		foreach ( $groups as $g ) {
+			$from = $g[0];
+			$to   = $g[2];
+			$val  = $g[1];
+			if ( $from === 'pn' && $to === 'pt' ) {
+				$out[] = 'pn-pt: ' . $val;
+			} elseif ( $from === $to ) {
+				$out[] = $from . ': ' . $val;
+			} else {
+				$out[] = $from . '-' . $to . ': ' . $val;
+			}
+		}
+		foreach ( $raw as $r ) {
+			$out[] = $r;
+		}
+		return implode( ', ', $out );
+	}
+}
+
 if ( ! function_exists( 'dp_format_bulletproof_hours' ) ) {
 	function dp_format_bulletproof_hours( $hours_text ) {
-		$txt = trim( (string) $hours_text );
+		$txt = dp_list_compact_hours( $hours_text );
 
 		if ( $txt === '' || mb_stripos( $txt, 'zamknięcie' ) !== false || mb_strpos( $txt, ':' ) === false ) {
 			return 'Pn–Pt: 08:00–18:00';
@@ -216,22 +298,35 @@ if ( ! function_exists( 'dp_format_bulletproof_hours' ) ) {
 
 		$pretty = dp_list_normalize_hours_text( $txt );
 		$days   = array(
-			'pn-pt' => 'Pn–Pt',
 			'pn'    => 'Pn',
+			'wt'    => 'Wt',
+			'sr'    => 'Śr',
+			'czw'   => 'Czw',
 			'pt'    => 'Pt',
-			'sob'   => 'Sob',
 			'sb'    => 'Sb',
+			'sob'   => 'Sob',
 			'niedz' => 'Niedz',
 			'nd'    => 'Nd',
 		);
+		/* v7.7: zakresy dni (np. pn-pt, wt-pt) → „Pn–Pt” */
 		$pretty = preg_replace_callback(
-			'/\b(pn-pt|pn|pt|sb|sob|niedz|nd)\b/u',
+			'/\b([a-z]+)\s*-\s*([a-z]+)\b/u',
+			function ( $m ) use ( $days ) {
+				if ( isset( $days[ $m[1] ], $days[ $m[2] ] ) ) {
+					return $days[ $m[1] ] . '–' . $days[ $m[2] ];
+				}
+				return $m[0];
+			},
+			$pretty
+		);
+		$pretty = preg_replace_callback(
+			'/\b(pn|wt|sr|czw|pt|sb|sob|niedz|nd)\b/u',
 			function ( $m ) use ( $days ) {
 				return isset( $days[ $m[1] ] ) ? $days[ $m[1] ] : $m[1];
 			},
 			$pretty
 		);
-		$pretty = preg_replace( '/\s*-\s*/', '–', $pretty );
+		$pretty = preg_replace( '/(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})/u', '$1–$2', $pretty );
 		return esc_html( $pretty );
 	}
 }
@@ -354,10 +449,19 @@ function dp_render_gabinetow_v7( $atts ) {
 
 	if ( $q->have_posts() ) {
 		$html .= '<div class="dp-grid" id="dp-grid">';
-		while ( $q->have_posts() ) {
-			$q->the_post();
-			$pid     = get_the_ID();
-			$title   = get_the_title();
+		/* v7.7: najpierw gabinety w programie partnerskim (alfabetycznie), potem pozostałe (alfabetycznie) */
+		$partner_posts = array();
+		$other_posts   = array();
+		foreach ( $q->posts as $p_obj ) {
+			if ( (string) get_post_meta( $p_obj->ID, 'dp_partner', true ) === '1' ) {
+				$partner_posts[] = $p_obj;
+			} else {
+				$other_posts[] = $p_obj;
+			}
+		}
+		foreach ( array_merge( $partner_posts, $other_posts ) as $p_obj ) {
+			$pid     = (int) $p_obj->ID;
+			$title   = get_the_title( $p_obj );
 			$slug    = get_post_field( 'post_name', $pid );
 			$content = get_post_field( 'post_content', $pid );
 
@@ -376,10 +480,8 @@ function dp_render_gabinetow_v7( $atts ) {
 				$godziny = dp_list_extract_content_field( $content, array( 'Godziny', 'Godziny otwarcia' ) );
 			}
 			$clean_hours = dp_format_bulletproof_hours( $godziny );
-			$telefon = trim( (string) get_post_meta( $pid, 'telefon', true ) );
-			if ( $telefon === '' ) {
-				$telefon = dp_list_extract_content_field( $content, array( 'Telefon', 'Tel' ) );
-			}
+			/* v7.7: numer telefonu ukryty — kontakt wyłącznie przez DentPilot (bez omijania systemu) */
+			$telefon = '';
 			$email   = dp_list_extract_content_field( $content, array( 'Email', 'E-mail' ) );
 			$strona  = dp_list_extract_content_field( $content, array( 'Strona', 'WWW', 'Website' ) );
 
@@ -535,7 +637,7 @@ function dp_render_gabinetow_v7( $atts ) {
 				$card_badges .= '<span style="background:#ede9fe; color:#5b21b6; font-size:11px; font-weight:700; padding:3px 6px; border-radius:4px; white-space:nowrap;">Program partnerski</span>';
 			}
 			if ( $is_partner && $card_disc > 0 ) {
-				$card_badges .= '<span style="background:#fef3c7; color:#92400e; font-size:11px; font-weight:700; padding:3px 6px; border-radius:4px; white-space:nowrap;">&minus;' . (int) $card_disc . '% rabat DentPilot</span>';
+				$card_badges .= '<span style="background:#fef3c7; color:#92400e; font-size:11px; font-weight:700; padding:3px 6px; border-radius:4px; white-space:nowrap;">z DentPilot nawet ' . (int) $card_disc . '% taniej</span>';
 			}
 
 			$html .= '<div class="dp-item" ' . $data_attrs . '>';
@@ -578,7 +680,7 @@ function dp_render_gabinetow_v7( $atts ) {
 				$s_disc  = ( $is_partner && isset( $card_discs[ $wk ] ) ) ? (int) $card_discs[ $wk ] : 0;
 				$s_line  = '<span class="dp-serv-price" style="color:#0284c7; font-weight:700;">od ' . intval( $s_price ) . ' zł</span>';
 				if ( $s_disc > 0 && intval( $s_price ) > 0 ) {
-					$s_line .= '<span style="color:#92400e;font-weight:700;font-size:12px;margin-left:6px;">&minus;' . $s_disc . '%: ' . (int) round( intval( $s_price ) * ( 100 - $s_disc ) / 100 ) . ' zł</span>';
+					$s_line .= '<span style="display:inline-block;background:#fffbeb;border:1px solid #f59e0b;color:#92400e;font-weight:700;font-size:11.5px;padding:2px 6px;border-radius:6px;margin-left:6px;">z DentPilot &minus;' . $s_disc . '%: ' . (int) round( intval( $s_price ) * ( 100 - $s_disc ) / 100 ) . ' zł</span>';
 				}
 				$html .= '<div class="dp-service-row"><span class="dp-serv-name">' . esc_html( $s_label ) . '</span><span>' . $s_line . '</span></div>';
 				$count_items++;

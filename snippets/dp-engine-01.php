@@ -32,7 +32,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 if ( ! defined( 'DP_ENGINE01_VERSION' ) ) {
-	define( 'DP_ENGINE01_VERSION', '0.9' );
+	define( 'DP_ENGINE01_VERSION', '0.10' );
 }
 
 /* -------------------------------------------------------------------------
@@ -4165,13 +4165,16 @@ function dp_engine01_render() {
 					else if (c.partner) { badges.appendChild(el('span', 'dp-eng-badge decl', 'gabinet partnerski')); }
 					if (badges.childNodes.length) { card.appendChild(badges); }
 					if (c.address) { card.appendChild(el('p', '', c.address)); }
-					if (c.price_after !== null && c.price_after !== undefined && c.price_from) {
-						card.appendChild(el('p', 'dp-eng-note', 'z rabatem DentPilot: ' + c.price_after + ' zł (od ' + c.price_from + ' zł' + (c.price_source === 'meta' || c.price_source === 'widelki' ? ', deklaracja gabinetu' : '') + ') — do potwierdzenia w gabinecie'));
-					} else if (c.price_from !== null && c.price_from !== undefined && c.price_from > 0) {
+					if (c.price_from !== null && c.price_from !== undefined && c.price_from > 0) {
 						card.appendChild(el('p', 'dp-eng-note', 'cena gabinetu: od ' + c.price_from + ' zł' + (c.price_source === 'meta' || c.price_source === 'widelki' ? ' (deklaracja gabinetu)' : '') + ' — do potwierdzenia w gabinecie'));
 					} else if (t.price) { card.appendChild(el('p', 'dp-eng-note', 'orientacyjnie od ' + t.price.min + ' zł (widełki regionalne, do potwierdzenia w gabinecie)')); }
+					/* v0.10: wyraźny tag rabatu obok ceny — „z DentPilot −X%: Y zł” (rabat na usługę pacjenta) */
 					if (c.discount_pct > 0) {
-						card.appendChild(el('p', 'dp-eng-note', 'rabat DentPilot: ' + c.discount_pct + '% na ' + ((t.service_label) || 'wybraną usługę') + ' — udziela gabinet (program partnerski)'));
+						if (c.price_after !== null && c.price_after !== undefined && c.price_from) {
+							card.appendChild(el('p', 'dp-eng-note dp-eng-disc-tag', 'z DentPilot −' + c.discount_pct + '%: ' + c.price_after + ' zł (od ' + c.price_from + ' zł — rabat na ' + ((t.service_label) || 'wybraną usługę') + ', udziela gabinet)'));
+						} else {
+							card.appendChild(el('p', 'dp-eng-note dp-eng-disc-tag', 'z DentPilot −' + c.discount_pct + '% na ' + ((t.service_label) || 'wybraną usługę') + ' — udziela gabinet (program partnerski)'));
+						}
 					}
 					var glink = el('a', 'dp-eng-glink', 'Opinie Google ↗');
 					glink.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent((String(c.title || '') + ' ' + String(c.address || '')).trim());

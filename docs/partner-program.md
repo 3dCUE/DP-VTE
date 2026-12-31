@@ -20,7 +20,7 @@ Rabat jest **wyłączany automatycznie**, gdy `dp_partner != 1` (wyłączenie pr
 - W `find_cabinets()`: dla usługi pacjenta `discount_pct` (gabinet partnerski: rabat per usługa → fallback `dp_cashback_pct`), `price_after = round(price_from * (100 - pct) / 100)` (gdy znana cena gabinetu).
 - Filtr `discount` w `dp_engine01_triage` (wartość 3/5/10 = **„co najmniej X%”**; **min z zaznaczonych** checkboxów) — `dp_engine01_apply_discount_filter()` filtruje przed sortowaniem/paginacją; w obrębie filtra wyższy rabat najpierw, remisy wg score; brak trafień → wszystkie dopasowane + komunikat.
 - UI (krok 3): chipy sortowania (Rekomendowane / Najbliżej / Najszybszy termin / Z umową NFZ) + **checkboxy „Rabat DentPilot (co najmniej): ☐ 3% taniej ☐ 5% taniej ☐ 10% taniej”** (chip „Najtaniej” usunięty).
-- Karta gabinetu: badge `-X%` (lub „gabinet partnerski” gdy partner bez rabatu), „**z rabatem DentPilot: X zł (od Y zł)**” albo „rabat X% na [usługa] — udziela gabinet (program partnerski)”.
+- Karta gabinetu: badge `-X%` (lub „gabinet partnerski” gdy partner bez rabatu), **cena gabinetu + tag** „**z DentPilot −X%: Y zł**” (v0.10; wcześniej „z rabatem DentPilot: …”) albo „z DentPilot −X% na [usługa] — udziela gabinet (program partnerski)”. Wizytówka (`DP-WIZ-01`) i lista (`DP-LIST-01`): badge **„z DentPilot nawet X% taniej”** (najwyższy rabat gabinetu) + tag „z DentPilot −X%: Y zł” przy cenie konkretnej usługi; **telefon gabinetu ukryty** (kontakt wyłącznie przez DentPilot); lista sortowana: partnerzy najpierw, potem alfabetycznie.
 - Dossier: `partner_discount: {pct, service_label}` + meta `dp_partner_discount`; raport HTML i panel (`DP-PANEL-01`) pokazują: „**Rabat DentPilot: X% na [usługa]** — do zastosowania w gabinecie (pacjent przyszedł z DentPilot)”.
 
 ## 3a. Moderacja zgłoszeń przejęcia (`DP-ADMIN-CLAIMS` v0.9.1)
@@ -38,7 +38,7 @@ Rabat jest **wyłączany automatycznie**, gdy `dp_partner != 1` (wyłączenie pr
 
 ## 5. Testy
 - `tests/engine-rules.php` (sekcja 11): `discounts_from_widelki` (3/5/10, pomija 7%), `price_after_discount` (300→270, 4500→4365, 0→null), `apply_discount_filter` (≥5 → 10 i 5 z 10 pierwszym; =10 → tylko 10; 0 → bez filtra; brak trafień → wszystkie + komunikat).
-- `tests/engine-ui.test.mjs` (v0.9): must m.in. `dp_engine01_apply_discount_filter`, `dp-eng-disc-chips`, `>3% taniej<`, `rabat DentPilot:`, `z rabatem DentPilot:`, `partner_discount`, `dp_partner_discount`; forbidden: `data-sort="price"`, `>Najtaniej<`.
+- `tests/engine-ui.test.mjs` (v0.10): must m.in. `dp_engine01_apply_discount_filter`, `dp-eng-disc-chips`, `>3% taniej<`, `z DentPilot −`, `dp-eng-disc-tag`, `partner_discount`, `dp_partner_discount`; forbidden: `data-sort="price"`, `>Najtaniej<`.
 - `tests/e2-snippets.test.mjs`: formularz (`[discount]`, „Rabat DentPilot”, rabat 3/5/10%), zapis (`$row['discount']`), admin (`Program partnerski`, `dp_partner_toggle`), panel (`partner_discount`, `Rabat DentPilot`).
 
 ## 6. Wdrożenie u użytkownika

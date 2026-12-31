@@ -59,8 +59,10 @@ ok( 'endodoncja' === dp_wiz01_canon( 'endodoncja_mikroskopowa' ), 'canon: endodo
 ok( 'estetyczna' === dp_wiz01_canon( 'wybielanie' ), 'canon: wybielanie -> estetyczna' );
 ok( 'higienizacja' === dp_wiz01_canon( 'higienizacja' ), 'canon: bez zmian' );
 
-/* 2. Godziny */
+/* 2. Godziny (v1.1: sklejanie dni Pn..Pt → Pn–Pt) */
 ok( 'Pn–Pt: 08:00–18:00, Sb: 09:00–14:00, Nd: nieczynne' === dp_wiz01_format_hours( 'pn-pt: 08:00-18:00, sb: 09:00-14:00, nd: nieczynne' ), 'format_hours: dni + myślniki en' );
+ok( 'Pn–Pt: 08:00–18:00, Sb: 09:00–14:00, Nd: zamknięte' === dp_wiz01_format_hours( 'Pn: 08:00–18:00, Wt: 08:00–18:00, Śr: 08:00–18:00, Cz: 08:00–18:00, Pt: 08:00–18:00, Sb: 09:00–14:00, Nd: zamknięte' ), 'format_hours: dni osobno (meta) → sklejone Pn–Pt' );
+ok( 'pn-pt: 09:00-17:00' === dp_wiz01_compact_hours( 'pn: 09:00-17:00, wt: 09:00-17:00, sr: 09:00-17:00, czw: 09:00-17:00, pt: 09:00-17:00' ), 'compact_hours: pn..pt → pn-pt' );
 ok( '' === dp_wiz01_format_hours( '   ' ), 'format_hours: puste -> puste' );
 
 /* 3. Ceny z cennik_widelki + rabat tylko dla partnera */
@@ -117,10 +119,14 @@ $GLOBALS['dp_wiz_meta'] = array(
 $html = dp_wiz01_render( 123 );
 ok( false !== strpos( $html, 'Wizytówka zweryfikowana' ), 'render: badge zweryfikowana' );
 ok( false !== strpos( $html, 'Program partnerski DentPilot' ), 'render: badge programu partnerskiego' );
-ok( false !== strpos( $html, 'rabat DentPilot' ), 'render: badge rabatu' );
+ok( false !== strpos( $html, 'z DentPilot nawet 10% taniej' ), 'render: badge „z DentPilot nawet 10% taniej”' );
+ok( false !== strpos( $html, 'z DentPilot &minus;10%: <strong>270 zł' ), 'render: tag rabatu przy cenie higienizacji (270 zł)' );
+ok( false !== strpos( $html, 'z DentPilot &minus;3%: <strong>4365 zł' ), 'render: tag rabatu przy cenie implantologii (3%)' );
+ok( 1 === substr_count( $html, 'z DentPilot &minus;10%' ), 'render: rabat 10% tylko przy usłudze z rabatem 10%' );
 ok( false !== strpos( $html, '270 zł' ), 'render: cena po rabacie 270 zł' );
 ok( false !== strpos( $html, 'ul. Nowa 5' ), 'render: adres z meta (aktualny)' );
-ok( false !== strpos( $html, '+48 501 100 200' ), 'render: telefon z meta' );
+ok( false === strpos( $html, '+48 501 100 200' ), 'render: telefon ukryty (mimo meta telefon)' );
+ok( false === strpos( $html, 'tel:' ), 'render: brak linku tel:' );
 ok( false !== strpos( $html, 'Pn–Pt: 09:00–17:00' ), 'render: godziny sformatowane' );
 ok( false !== strpos( $html, 'Najbliższy termin: w ciągu 3 dni' ), 'render: termin z dp_slot_days' );
 ok( false !== strpos( $html, 'CBCT / tomograf' ), 'render: sprzęt' );

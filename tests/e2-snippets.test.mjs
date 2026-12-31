@@ -112,7 +112,8 @@ function forbidden(src, needle, label) {
     'Wizytówka zweryfikowana',
     'Dane z rejestru publicznego',
     'Program partnerski DentPilot',
-    'rabat DentPilot',
+    'z DentPilot nawet',
+    'dp_wiz01_compact_hours',
     'Umowa z NFZ',
     'Najbliższy termin',
     'cennik_widelki',
@@ -120,18 +121,22 @@ function forbidden(src, needle, label) {
     'owner_email',
     'Zarządzaj wizytówką',
   ].forEach((s) => must(w, s));
+  forbidden(w, "'Telefon'", 'v1.1: telefon gabinetu ukryty na wizytówce');
+  forbidden(w, 'tel:', 'v1.1: brak linku tel: na wizytówce');
 }
 
-/* --- DP-LIST-01 v7.6: badge'y na kartach + cennik_widelki --- */
+/* --- DP-LIST-01 v7.7: partnerzy najpierw, godziny sklejone, bez telefonu, tag rabatu --- */
 {
   const l = read('../snippets/dp-list-01.php');
-  ['v7.6', 'dp_list_parse_widelki', 'Wizytówka zweryfikowana', 'Program partnerski', 'rabat DentPilot', 'widelki_use'].forEach((s) => must(l, s));
+  ['v7.7', 'dp_list_parse_widelki', 'dp_list_compact_hours', 'Wizytówka zweryfikowana', 'Program partnerski', 'z DentPilot nawet', 'widelki_use', 'z DentPilot &minus;'].forEach((s) => must(l, s));
+  forbidden(l, "get_post_meta( $pid, 'telefon'", 'v7.7: telefon ukryty na liście');
 }
 
-/* --- DP-SCHEMA-01 v2: JSON-LD z meta (dane po przejęciu wizytówki) --- */
+/* --- DP-SCHEMA-01 v3: JSON-LD z meta, bez telefonu --- */
 {
   const sc = read('../snippets/dp-schema-01.php');
-  ['v2 (v0.10)', "get_post_meta( $post_id, 'adres'", "get_post_meta( $post_id, 'telefon'", "get_post_meta( $post_id, 'godziny_otwarcia'"].forEach((x) => must(sc, x));
+  ['v3 (v0.11)', "get_post_meta( $post_id, 'adres'", "get_post_meta( $post_id, 'godziny_otwarcia'"].forEach((x) => must(sc, x));
+  forbidden(sc, "$data['telephone']", 'v3: numer telefonu nie jest publikowany');
 }
 
 console.log('Testy E2 (panel, PWA, formularz, whitelista meta) przeszły pomyślnie.');

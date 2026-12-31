@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 if ( ! defined( 'DP_WIZ01_VERSION' ) ) {
-	define( 'DP_WIZ01_VERSION', '1.0' );
+	define( 'DP_WIZ01_VERSION', '1.1' );
 }
 
 if ( ! function_exists( 'dp_wiz01_catalog' ) ) {
@@ -74,8 +74,89 @@ if ( ! function_exists( 'dp_wiz01_field' ) ) {
 	}
 }
 
+if ( ! function_exists( 'dp_wiz01_compact_hours' ) ) {
+	/** v1.1: skleja dni o tych samych godzinach: Pn, Wt, Śr, Cz, Pt → „pn-pt: 08:00–18:00” (Sb / Nd osobno). */
+	function dp_wiz01_compact_hours( $text ) {
+		$text = trim( (string) $text );
+		if ( $text === '' ) {
+			return '';
+		}
+		$order = array( 'pn' => 0, 'wt' => 1, 'sr' => 2, 'czw' => 3, 'pt' => 4, 'sb' => 5, 'nd' => 6 );
+		$alias = array(
+			'pn' => 'pn', 'pon' => 'pn', 'poniedziałek' => 'pn', 'poniedzialek' => 'pn',
+			'wt' => 'wt', 'wto' => 'wt', 'wtorek' => 'wt',
+			'sr' => 'sr', 'śr' => 'sr', 'środa' => 'sr', 'sroda' => 'sr',
+			'czw' => 'czw', 'cz' => 'czw', 'czwartek' => 'czw',
+			'pt' => 'pt', 'pią' => 'pt', 'piatek' => 'pt', 'piątek' => 'pt',
+			'sb' => 'sb', 'sob' => 'sb', 'sobota' => 'sb',
+			'nd' => 'nd', 'niedz' => 'nd', 'niedziela' => 'nd',
+		);
+		$days = array();
+		$raw  = array();
+		foreach ( preg_split( '/[,;]+/', $text ) as $seg ) {
+			$seg = trim( $seg );
+			if ( $seg === '' ) {
+				continue;
+			}
+			if ( ! preg_match( '/^([^\s:]+)\s*:\s*(.+)$/u', $seg, $m ) ) {
+				$raw[] = $seg;
+				continue;
+			}
+			$tok = mb_strtolower( trim( $m[1] ), 'UTF-8' );
+			$val = trim( $m[2] );
+			if ( $tok === 'pn-pt' || $tok === 'pn–pt' ) {
+				foreach ( array( 'pn', 'wt', 'sr', 'czw', 'pt' ) as $d ) {
+					$days[ $d ] = $val;
+				}
+				continue;
+			}
+			if ( isset( $alias[ $tok ] ) ) {
+				$days[ $alias[ $tok ] ] = $val;
+			} else {
+				$raw[] = $seg;
+			}
+		}
+		if ( empty( $days ) ) {
+			return $text;
+		}
+		$seq = array();
+		foreach ( $order as $d => $i ) {
+			if ( isset( $days[ $d ] ) ) {
+				$seq[] = array( $d, $days[ $d ] );
+			}
+		}
+		$groups = array();
+		foreach ( $seq as $pair ) {
+			$last = count( $groups ) - 1;
+			if ( $last >= 0 && $groups[ $last ][1] === $pair[1] && $order[ $groups[ $last ][2] ] + 1 === $order[ $pair[0] ] ) {
+				$groups[ $last ][2] = $pair[0];
+			} else {
+				$groups[] = array( $pair[0], $pair[1], $pair[0] );
+			}
+		}
+		$out = array();
+		foreach ( $groups as $g ) {
+			$from = $g[0];
+			$to   = $g[2];
+			$val  = $g[1];
+			if ( $from === 'pn' && $to === 'pt' ) {
+				$out[] = 'pn-pt: ' . $val;
+			} elseif ( $from === $to ) {
+				$out[] = $from . ': ' . $val;
+			} else {
+				$out[] = $from . '-' . $to . ': ' . $val;
+			}
+		}
+		foreach ( $raw as $r ) {
+			$out[] = $r;
+		}
+		return implode( ', ', $out );
+	}
+}
+
 if ( ! function_exists( 'dp_wiz01_format_hours' ) ) {
 	function dp_wiz01_format_hours( $text ) {
+		$text = dp_wiz01_compact_hours( (string) $text );
 		$text = trim( (string) $text );
 		if ( $text === '' ) {
 			return '';
@@ -230,10 +311,7 @@ if ( ! function_exists( 'dp_wiz01_render' ) ) {
 		if ( $kod !== '' && $adres !== '' && strpos( $adres, $kod ) === false ) {
 			$adres .= ' (' . $kod . ')';
 		}
-		$telefon = trim( (string) get_post_meta( $post_id, 'telefon', true ) );
-		if ( $telefon === '' ) {
-			$telefon = dp_wiz01_field( $content, array( 'Telefon', 'Tel' ) );
-		}
+		/* v1.1: telefon gabinetu ukryty — kontakt wyłącznie przez DentPilot (bez omijania systemu) */
 		$email  = dp_wiz01_field( $content, array( 'Email', 'E-mail' ) );
 		$strona = dp_wiz01_field( $content, array( 'Strona', 'WWW', 'Website' ) );
 
@@ -264,7 +342,7 @@ if ( ! function_exists( 'dp_wiz01_render' ) ) {
 		if ( $is_partner ) {
 			$badges[] = '<span class="dp-wiz-badge dp-wiz-partner">Program partnerski DentPilot</span>';
 			if ( $max_disc > 0 ) {
-				$badges[] = '<span class="dp-wiz-badge dp-wiz-disc">&minus;' . (int) $max_disc . '% rabat DentPilot</span>';
+				$badges[] = '<span class="dp-wiz-badge dp-wiz-disc">z DentPilot nawet ' . (int) $max_disc . '% taniej</span>';
 			}
 		}
 		if ( $is_nfz ) {
@@ -275,10 +353,6 @@ if ( ! function_exists( 'dp_wiz01_render' ) ) {
 		}
 
 		$rows_html  = '<div class="dp-wiz-row"><span class="dp-wiz-k">Adres</span><span class="dp-wiz-v">' . esc_html( $adres !== '' ? $adres : '—' ) . '</span></div>';
-		if ( $telefon !== '' ) {
-			$tel_href   = preg_replace( '/[^0-9+]/', '', $telefon );
-			$rows_html .= '<div class="dp-wiz-row"><span class="dp-wiz-k">Telefon</span><span class="dp-wiz-v"><a href="' . esc_attr( 'tel:' . $tel_href ) . '">' . esc_html( $telefon ) . '</a></span></div>';
-		}
 		if ( $email !== '' ) {
 			$rows_html .= '<div class="dp-wiz-row"><span class="dp-wiz-k">E-mail</span><span class="dp-wiz-v"><a href="' . esc_attr( 'mailto:' . $email ) . '">' . esc_html( $email ) . '</a></span></div>';
 		}
@@ -342,9 +416,9 @@ if ( ! function_exists( 'dp_wiz01_render' ) ) {
 				}
 				$line = '<span class="dp-wiz-svc">' . esc_html( $r['label'] ) . '</span> <strong>' . esc_html( $range ) . '</strong>';
 				if ( $r['discount'] > 0 && $r['after'] !== null ) {
-					$line .= ' <span class="dp-wiz-disc-text">· rabat &minus;' . (int) $r['discount'] . '% → <strong>' . (int) $r['after'] . ' zł</strong></span>';
+					$line .= ' <span class="dp-wiz-tag">z DentPilot &minus;' . (int) $r['discount'] . '%: <strong>' . (int) $r['after'] . ' zł</strong></span>';
 				} elseif ( $r['discount'] > 0 ) {
-					$line .= ' <span class="dp-wiz-disc-text">· rabat &minus;' . (int) $r['discount'] . '%</span>';
+					$line .= ' <span class="dp-wiz-tag">z DentPilot &minus;' . (int) $r['discount'] . '%</span>';
 				}
 				$price_html .= '<div class="dp-wiz-prow">' . $line . '</div>';
 			}
@@ -375,7 +449,7 @@ if ( ! function_exists( 'dp_wiz01_render' ) ) {
 		.dp-wiz-prow{padding:4px 0;font-size:14px;border-bottom:1px dashed #e2e8f0}
 		.dp-wiz-prow:last-of-type{border-bottom:0}
 		.dp-wiz-svc{color:#334155}
-		.dp-wiz-disc-text{color:#92400e;font-weight:600}
+		.dp-wiz-tag{display:inline-block;background:#fffbeb;border:1px solid #f59e0b;color:#92400e;font-weight:700;font-size:12px;padding:2px 7px;border-radius:6px;margin-left:6px}
 		.dp-wiz-note{margin:8px 0 0;font-size:12px;color:#64748b}
 		.dp-wiz-foot{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;font-size:12.5px;color:#64748b;margin-top:6px}
 		.dp-wiz-manage{color:#0284c7;font-weight:700;text-decoration:none}
