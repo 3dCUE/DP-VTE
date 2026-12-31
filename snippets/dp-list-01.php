@@ -1,6 +1,8 @@
 <?php
 /**
- * DP-LIST-01: Lista gabinetów i nowoczesny panel filtrów (v7.8 - usługi z meta przed treścią, czytelny wyświetlacz)
+ * DP-LIST-01: Lista gabinetów i nowoczesny panel filtrów (v7.9 - bez badge weryfikacji/partnera, chip rabatu w linii, zebra, stopka gabinetu, „Umów wizytę”)
+ * v7.9 (v0.13): karty bez badge weryfikacji i programu partnerskiego; wiersz usługi: „od X zł” + chip „z DentPilot −Y%” (bez ceny po rabacie);
+ *       zebra wierszy usług; stopka cen: „Ceny minimalne gabinetu” dla przejętych (regionalne dla nieprzejętych); link „Umów wizytę” → wizytówka#umow.
  * v7.8 (v0.12.2): kolejność źródeł usług: `dp_services_declared` → `specjalizacje` → `zakres_zabiegow` → treść (backfill działa na filtrach);
  *       karty: scalanie wariantów podrzędnych (endodoncja_mikroskopowa → endodoncja itd.) i priorytet kolejności usług.
  * Zmiany v7: flagi godzin (HH:MM + H.MM), data-niedziela, NFZ z post_content dla nieprzejętych,
@@ -667,12 +669,7 @@ function dp_render_gabinetow_v7( $atts ) {
 			if ( $is_nfz === '1' ) {
 				$card_badges .= '<span style="background:#dcfce7; color:#166534; font-size:11px; font-weight:700; padding:3px 6px; border-radius:4px; white-space:nowrap;">Umowa z NFZ</span>';
 			}
-			if ( $owner_email !== '' ) {
-				$card_badges .= '<span style="background:#e0f2fe; color:#075985; font-size:11px; font-weight:700; padding:3px 6px; border-radius:4px; white-space:nowrap;">Wizytówka zweryfikowana</span>';
-			}
-			if ( $is_partner ) {
-				$card_badges .= '<span style="background:#ede9fe; color:#5b21b6; font-size:11px; font-weight:700; padding:3px 6px; border-radius:4px; white-space:nowrap;">Program partnerski</span>';
-			}
+			/* v7.9 (v0.13): usunięte badge weryfikacji i programu partnerskiego — zostaje sam rabat (świadczy o programie) */
 			if ( $is_partner && $card_disc > 0 ) {
 				$card_badges .= '<span style="background:#fef3c7; color:#92400e; font-size:11px; font-weight:700; padding:3px 6px; border-radius:4px; white-space:nowrap;">z DentPilot nawet ' . (int) $card_disc . '% taniej</span>';
 			}
@@ -717,9 +714,11 @@ function dp_render_gabinetow_v7( $atts ) {
 				$s_disc  = ( $is_partner && isset( $card_discs[ $wk ] ) ) ? (int) $card_discs[ $wk ] : 0;
 				$s_line  = '<span class="dp-serv-price" style="color:#0284c7; font-weight:700;">od ' . intval( $s_price ) . ' zł</span>';
 				if ( $s_disc > 0 && intval( $s_price ) > 0 ) {
-					$s_line .= '<span style="display:inline-block;background:#fffbeb;border:1px solid #f59e0b;color:#92400e;font-weight:700;font-size:11.5px;padding:2px 6px;border-radius:6px;margin-left:6px;">z DentPilot &minus;' . $s_disc . '%: ' . (int) round( intval( $s_price ) * ( 100 - $s_disc ) / 100 ) . ' zł</span>';
+					/* v7.9: bez ceny po rabacie — tylko wyraźny chip rabatu w tej samej linii */
+					$s_line .= '<span style="display:inline-block;background:#fffbeb;border:1px solid #f59e0b;color:#92400e;font-weight:700;font-size:11.5px;padding:2px 6px;border-radius:6px;margin-left:6px;">z DentPilot &minus;' . $s_disc . '%</span>';
 				}
-				$html .= '<div class="dp-service-row"><span class="dp-serv-name">' . esc_html( $s_label ) . '</span><span>' . $s_line . '</span></div>';
+				$row_bg = ( $count_items % 2 === 0 ) ? '#f8fafc' : '#ffffff';
+				$html  .= '<div class="dp-service-row" style="background:' . $row_bg . ';padding:4px 6px;border-radius:6px;"><span class="dp-serv-name">' . esc_html( $s_label ) . '</span><span>' . $s_line . '</span></div>';
 				$count_items++;
 				if ( $count_items >= 3 ) {
 					break;
@@ -729,11 +728,19 @@ function dp_render_gabinetow_v7( $atts ) {
 				$s_price = isset( $prices_data['zachowawcza'] ) ? $prices_data['zachowawcza'] : $services_map['zachowawcza']['fallback_price'];
 				$html   .= '<div class="dp-service-row"><span class="dp-serv-name">' . esc_html( $services_map['zachowawcza']['label'] ) . '</span><span class="dp-serv-price" style="color:#0284c7; font-weight:700;">od ' . intval( $s_price ) . ' zł</span></div>';
 			}
-			$html .= '<div class="dp-price-disclaimer">* Prezentowane ceny są orientacyjnymi stawkami minimalnymi w regionie i mogą ulec zmianie po konsultacji oraz indywidualnej diagnozie lekarskiej.</div>';
+			$price_note = ( $owner_email !== '' )
+				? '* Ceny minimalne gabinetu (deklaracja gabinetu) — ostateczna cena po badaniu i indywidualnej diagnozie lekarskiej.'
+				: '* Prezentowane ceny są orientacyjnymi stawkami minimalnymi w regionie i mogą ulec zmianie po konsultacji oraz indywidualnej diagnozie lekarskiej.';
+			$html .= '<div class="dp-price-disclaimer">' . esc_html( $price_note ) . '</div>';
 			$html .= '</div>';
 
+			$single_url = get_permalink( $pid );
 			$html .= '<p class="dp-meta dp-dist-line" style="display:none; color:#0284c7; font-weight:600; margin-top:4px;"></p>';
-			$html .= '<div class="dp-foot"><a class="dp-map-btn" href="' . esc_url( $map_url ) . '" target="_blank" rel="noopener noreferrer">Mapa / Dojazd</a><a class="dp-edit-link" href="' . esc_url( $manage_url ) . '" rel="nofollow">Zarządzaj wizytówką</a></div></div>';
+			$html .= '<div class="dp-foot"><a class="dp-map-btn" href="' . esc_url( $map_url ) . '" target="_blank" rel="noopener noreferrer">Mapa / Dojazd</a>';
+			if ( $single_url ) {
+				$html .= '<a class="dp-book-btn" style="background:#0f172a;color:#fff;padding:7px 12px;border-radius:7px;text-decoration:none;font-size:13px;font-weight:700;" href="' . esc_url( $single_url . '#umow' ) . '">Umów wizytę</a>';
+			}
+			$html .= '<a class="dp-edit-link" href="' . esc_url( $manage_url ) . '" rel="nofollow">Zarządzaj wizytówką</a></div></div>';
 		}
 		wp_reset_postdata();
 		$html .= '</div>';

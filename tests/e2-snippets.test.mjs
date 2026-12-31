@@ -116,26 +116,37 @@ function forbidden(src, needle, label) {
     'dp_wiz01_format_hours',
     'dp_wiz01_clean_content',
     'Wizytówka zweryfikowana',
-    'Dane z rejestru publicznego',
-    'Program partnerski DentPilot',
     'z DentPilot nawet',
     'dp_wiz01_compact_hours',
     'Umowa z NFZ',
-    'Najbliższy termin',
     'cennik_widelki',
     'dp_partner',
     'owner_email',
     'Zarządzaj wizytówką',
+    'Umów wizytę',
+    'dp_booking_submit',
+    'dp_book-form',
   ].forEach((s) => must(w, s));
+  /* v0.13: badge „Wizytówka zweryfikowana” i „Program partnerski DentPilot” usunięte */
+  forbidden(w, 'Wizytówka zweryfikowana', 'v0.13: bez badge „zweryfikowana”');
+  forbidden(w, 'Program partnerski DentPilot', 'v0.13: bez badge „Program partnerski”');
   forbidden(w, "'Telefon'", 'v1.1: telefon gabinetu ukryty na wizytówce');
   forbidden(w, 'tel:', 'v1.1: brak linku tel: na wizytówce');
 }
 
-/* --- DP-LIST-01 v7.7: partnerzy najpierw, godziny sklejone, bez telefonu, tag rabatu --- */
+/* --- DP-LIST-01 v7.9: bez badge „zweryfikowana”/„Program partnerski”, chip rabatu w linii, zebra, stopka gabinetu, „Umów wizytę” --- */
 {
   const l = read('../snippets/dp-list-01.php');
-  ['v7.8', 'dp_list_parse_widelki', 'dp_list_compact_hours', 'Wizytówka zweryfikowana', 'Program partnerski', 'z DentPilot nawet', 'widelki_use', 'z DentPilot &minus;', '$meta_decl', '$display_keys'].forEach((s) => must(l, s));
+  ['v7.9', 'dp_list_parse_widelki', 'dp_list_compact_hours', 'z DentPilot nawet', 'widelki_use', 'z DentPilot &minus;', '$meta_decl', '$display_keys', 'Ceny minimalne gabinetu', 'Umów wizytę', 'dp-book-btn'].forEach((s) => must(l, s));
+  forbidden(l, 'Wizytówka zweryfikowana', 'v7.9: bez badge „zweryfikowana”');
+  forbidden(l, 'Program partnerski<', 'v7.9: bez badge „Program partnerski”');
   forbidden(l, "get_post_meta( $pid, 'telefon'", 'v7.7: telefon ukryty na liście');
+}
+
+/* --- DP-BOOK-01 (v0.13): „Umów wizytę” — AJAX + mail do gabinetu --- */
+{
+  const b = read('../snippets/dp-book-01.php');
+  ['dp_booking_submit', 'wp_verify_nonce', 'dp_lead', 'dp_booking', 'dp_clinic_id', 'dp_contact_phone', 'dp_booking_notify', 'wp_send_json_success', 'dp_form_hp'].forEach((s) => must(b, s));
 }
 
 /* --- DP-SCHEMA-01 v3: JSON-LD z meta, bez telefonu --- */

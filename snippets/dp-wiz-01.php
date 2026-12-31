@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 if ( ! defined( 'DP_WIZ01_VERSION' ) ) {
-	define( 'DP_WIZ01_VERSION', '1.2' );
+	define( 'DP_WIZ01_VERSION', '1.3' );
 }
 
 if ( ! function_exists( 'dp_wiz01_catalog' ) ) {
@@ -336,14 +336,12 @@ if ( ! function_exists( 'dp_wiz01_render' ) ) {
 		$max_disc = $is_partner ? dp_wiz01_max_discount( $rows ) : 0;
 
 		$badges   = array();
-		$badges[] = $claimed
-			? '<span class="dp-wiz-badge dp-wiz-ok">&#10004; Wizytówka zweryfikowana</span>'
-			: '<span class="dp-wiz-badge dp-wiz-grey">Dane z rejestru publicznego — niepotwierdzone przez gabinet</span>';
-		if ( $is_partner ) {
-			$badges[] = '<span class="dp-wiz-badge dp-wiz-partner">Program partnerski DentPilot</span>';
-			if ( $max_disc > 0 ) {
-				$badges[] = '<span class="dp-wiz-badge dp-wiz-disc">z DentPilot nawet ' . (int) $max_disc . '% taniej</span>';
-			}
+		/* v1.3 (v0.13): usunięte badge weryfikacji i programu partnerskiego — o programie świadczy rabat „z DentPilot nawet X% taniej”; dla nieprzejętych zostaje info o źródle danych */
+		if ( ! $claimed ) {
+			$badges[] = '<span class="dp-wiz-badge dp-wiz-grey">Dane z rejestru publicznego — niepotwierdzone przez gabinet</span>';
+		}
+		if ( $is_partner && $max_disc > 0 ) {
+			$badges[] = '<span class="dp-wiz-badge dp-wiz-disc">z DentPilot nawet ' . (int) $max_disc . '% taniej</span>';
 		}
 		if ( $is_nfz ) {
 			$badges[] = '<span class="dp-wiz-badge dp-wiz-nfz">Umowa z NFZ</span>';
@@ -463,8 +461,39 @@ if ( ! function_exists( 'dp_wiz01_render' ) ) {
 		$out .= '<div class="dp-wiz-foot"><span>' . ( $claimed ? 'Dane potwierdzone przez gabinet.' : 'Dane z rejestru publicznego (RPWDL/OSM) — potwierdź telefonicznie przed wizytą.' ) . '</span>';
 		$out .= '<a class="dp-wiz-manage" href="' . esc_url( $manage_url ) . '" rel="nofollow">' . ( $claimed ? 'Zarządzaj wizytówką' : 'Zarządzaj / uzupełnij wizytówkę' ) . ' →</a></div>';
 		$out .= '</div>';
+		$out .= dp_wiz01_booking_html( $post_id );
 
 		return $out;
+	}
+}
+
+if ( ! function_exists( 'dp_wiz01_booking_html' ) ) {
+	/** v1.3 (v0.13): „Umów wizytę” — zgłoszenie do gabinetu (AJAX `dp_booking_submit` w DP-BOOK-01). */
+	function dp_wiz01_booking_html( $post_id ) {
+		$post = get_post( $post_id );
+		if ( ! $post ) {
+			return '';
+		}
+		$nonce  = function_exists( 'wp_create_nonce' ) ? wp_create_nonce( 'dp_booking' ) : '';
+		$ajax   = function_exists( 'admin_url' ) ? admin_url( 'admin-ajax.php' ) : '/wp-admin/admin-ajax.php';
+		$ai_url = home_url( '/analiza-ai/' );
+		$html   = '<div class="dp-wiz-card" id="umow">';
+		$html  .= '<h3 class="dp-wiz-h3">Umów wizytę</h3>';
+		$html  .= '<p class="dp-wiz-note" style="margin:0 0 10px;">Zostaw numer — gabinet otrzyma zgłoszenie i oddzwoni. Numer telefonu gabinetu nie jest publikowany, żeby zapytanie trafiło przez DentPilot.</p>';
+		$html  .= '<form class="dp-book-form" data-ajax="' . esc_url( $ajax ) . '" data-nonce="' . esc_attr( $nonce ) . '" data-slug="' . esc_attr( $post->post_name ) . '">';
+		$html  .= '<div class="dp-wiz-row"><span class="dp-wiz-k">Imię *</span><span class="dp-wiz-v"><input type="text" name="dp_b_name" required maxlength="80" style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:8px;"></span></div>';
+		$html  .= '<div class="dp-wiz-row"><span class="dp-wiz-k">Telefon *</span><span class="dp-wiz-v"><input type="tel" name="dp_b_phone" required maxlength="24" style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:8px;"></span></div>';
+		$html  .= '<div class="dp-wiz-row"><span class="dp-wiz-k">E-mail</span><span class="dp-wiz-v"><input type="email" name="dp_b_email" maxlength="120" style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:8px;"></span></div>';
+		$html  .= '<div class="dp-wiz-row"><span class="dp-wiz-k">Termin</span><span class="dp-wiz-v"><input type="text" name="dp_b_note" maxlength="120" placeholder="np. w tym tygodniu po 16:00" style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:8px;"></span></div>';
+		$html  .= '<div class="dp-wiz-row" style="border-bottom:0;"><span class="dp-wiz-k">Pole techniczne</span><span class="dp-wiz-v"><input type="text" name="dp_form_hp" tabindex="-1" autocomplete="off" style="display:none;"></span></div>';
+		$html  .= '<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;color:#334155;margin:8px 0;"><input type="checkbox" name="dp_b_consent" value="1" required> Zgadzam się na przekazanie mojego imienia i numeru telefonu wybranemu gabinetowi w celu oddzwonienia (zgoda na kontakt).</label>';
+		$html  .= '<p style="margin:10px 0 0;"><button type="submit" style="background:#0284c7;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer;">Wyślij zgłoszenie</button></p>';
+		$html  .= '<p class="dp-book-msg" style="margin:8px 0 0;font-weight:700;color:#166534;"></p>';
+		$html  .= '</form>';
+		$html  .= '<p class="dp-wiz-note">Chcesz przyspieszyć? <a href="' . esc_url( $ai_url ) . '" style="font-weight:700;color:#0284c7;">Zrób analizę AI</a> i wyślij gabinetowi kompletne dossier (wywiad + nagranie) — gabinet oddzwoni z gotową wyceną.</p>';
+		$html  .= '</div>';
+		$js     = '<script>(function(){document.querySelectorAll(".dp-book-form").forEach(function(f){if(f.dataset.bound){return;}f.dataset.bound="1";f.addEventListener("submit",function(ev){ev.preventDefault();var msg=f.querySelector(".dp-book-msg");var fd=new FormData(f);fd.append("action","dp_booking_submit");fd.append("nonce",f.dataset.nonce);fd.append("dp_gabinet_slug",f.dataset.slug);msg.textContent="Wysyłam…";fetch(f.dataset.ajax,{method:"POST",body:fd,credentials:"same-origin"}).then(function(r){return r.json();}).then(function(j){if(j&&j.success&&j.data&&j.data.msg){msg.style.color="#166534";msg.textContent=j.data.msg;f.querySelectorAll("input,button").forEach(function(el){if(el.name!=="dp_form_hp"){el.disabled=true;}});}else{msg.style.color="#b91c1c";msg.textContent=(j&&j.data&&j.data.msg)?j.data.msg:"Nie udało się wysłać zgłoszenia.";}}).catch(function(){msg.style.color="#b91c1c";msg.textContent="Błąd połączenia — spróbuj ponownie.";});});});})();</script>';
+		return $html . $js;
 	}
 }
 

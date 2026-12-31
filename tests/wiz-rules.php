@@ -17,6 +17,8 @@ function esc_html( $s ) { return htmlspecialchars( (string) $s, ENT_QUOTES, 'UTF
 function esc_attr( $s ) { return htmlspecialchars( (string) $s, ENT_QUOTES, 'UTF-8' ); }
 function esc_url( $s ) { return (string) $s; }
 function home_url( $p = '' ) { return 'https://dentpilot.pl' . $p; }
+function admin_url( $p = '' ) { return 'https://dentpilot.pl/wp-admin/' . ltrim( (string) $p, '/' ); }
+function wp_create_nonce( $a = -1 ) { return 'NONCE123'; }
 function wpautop( $t ) { return '<p>' . $t . '</p>'; }
 function is_admin() { return false; }
 function is_singular( $pt = '' ) { return ! empty( $GLOBALS['dp_wiz_singular'] ); }
@@ -116,8 +118,12 @@ $GLOBALS['dp_wiz_meta'] = array(
 	'dp_equipment'         => array( 'cbct', 'mikroskop' ),
 );
 $html = dp_wiz01_render( 123 );
-ok( false !== strpos( $html, 'Wizytówka zweryfikowana' ), 'render: badge zweryfikowana' );
-ok( false !== strpos( $html, 'Program partnerski DentPilot' ), 'render: badge programu partnerskiego' );
+ok( false === strpos( $html, 'Wizytówka zweryfikowana' ), 'render: bez badge „Wizytówka zweryfikowana” (usunięte)' );
+ok( false === strpos( $html, 'Program partnerski DentPilot' ), 'render: bez badge „Program partnerski DentPilot” (usunięte)' );
+ok( false === strpos( $html, 'Dane z rejestru publicznego' ), 'render: przejęta wizytówka bez badge rejestru' );
+ok( false !== strpos( $html, 'Umów wizytę' ), 'render: blok „Umów wizytę”' );
+ok( false !== strpos( $html, 'dp_booking_submit' ), 'render: formularz wysyła dp_booking_submit' );
+ok( false !== strpos( $html, '/analiza-ai/' ), 'render: link „Zrób analizę AI”' );
 ok( false !== strpos( $html, 'z DentPilot nawet 10% taniej' ), 'render: badge „z DentPilot nawet 10% taniej”' );
 ok( false !== strpos( $html, 'z DentPilot &minus;10%: <strong>270 zł' ), 'render: tag rabatu przy cenie higienizacji (270 zł)' );
 ok( false !== strpos( $html, 'z DentPilot &minus;3%: <strong>4365 zł' ), 'render: tag rabatu przy cenie implantologii (3%)' );
