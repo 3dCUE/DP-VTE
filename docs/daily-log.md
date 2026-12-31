@@ -6,6 +6,12 @@
 - **Po podmianie `DP-PWA-01` v1.1 (test live 2026-12-29):** `/manifest.webmanifest` → **200** `application/manifest+json`, `/sw.js` → **200** `application/javascript`, `/dp-icon.svg` → **200** `image/svg+xml` — **PWA działa**.
 - **`DP-SEC-04` v2:** dodane `header_remove( 'X-Powered-By' )` (`send_headers` priorytet 0 + `admin_init`) — usunięcie `X-Powered-By: PHP/8.5` z nagłówków (do wgrania; po wgraniu sprawdzić live). Uwaga: nagłówek `Server: Apache` wymaga zmiany `ServerTokens Prod` w konfiguracji Apache (poza PHP).
 
+## 2026-12-29 — v0.13.1 (`DP-LIST-01` v7.10): szlif wyglądu kart gabinetów
+- **„Zarządzaj wizytówką”** w stopce karty → przycisk konturowy (transparentne tło, `border:1px solid #64748b`, padding 7×12, radius 7) — jak pozostałe przyciski obok.
+- **Zebra wierszy usług** ciemniejsza od tła karty: `#eef2f7` / `#f8fafc` (było `#ffffff` / `#f8fafc`).
+- **Układ cen w liście zabiegów:** nazwa po lewej (`float:left;max-width:52%`), cena + rabat w bloku `float:right;text-align:right` — przy braku miejsca zawija się do 2. linii po prawej; **rabat bez ramki i tła**: `z DentPilot 5% taniej` (kolor `#b45309`, bold) zamiast chipa `z DentPilot −5%`.
+- Testy: `e2-snippets` list must → v7.10; `php -l` OK. **Do wgrania: `DP-LIST-01` v7.10 + purge; potem push (ahead 7).**
+
 ## 2026-12-29 — v0.13 (etap B): wizytówka/lista bez badge „zweryfikowana”/„Program partnerski”, chip rabatu w linii, zebra, stopka gabinetu, „Umów wizytę”
 - **`DP-WIZ-01` v1.3:** usunięte badge „Wizytówka zweryfikowana” i „Program partnerski DentPilot” (o programie świadczy „z DentPilot nawet X% taniej”); dla nieprzejętych zostaje badge „Dane z rejestru publicznego…” + stopka; **blok „Umów wizytę”** (`#umow`, formularz imię/telefon/e-mail/termin/zgoda + honeypot, AJAX `dp_booking_submit`, link „Zrób analizę AI” → `/analiza-ai/`).
 - **`DP-LIST-01` v7.9:** usunięte badge „Wizytówka zweryfikowana” i „Program partnerski”; wiersz usługi: „od X zł” + **chip „z DentPilot −Y%”** (bez ceny po rabacie); **zebra** wierszy (`#f8fafc`/`#fff`); stopka cen: **„Ceny minimalne gabinetu (deklaracja gabinetu)”** dla przejętych, regionalna dla nieprzejętych; przycisk **„Umów wizytę”** → `/placowka/<slug>/#umow`.
