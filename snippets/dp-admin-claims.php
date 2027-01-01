@@ -15,11 +15,25 @@ function dp_admin_claims_columns( $columns ) {
 	$columns['dp_claim_status'] = 'Zgłoszenie przejęcia';
 	/* E4.5: program partnerski — podgląd i przełącznik aktywacji */
 	$columns['dp_partner'] = 'Program partnerski';
+	/* v0.14: panel kliniki (link z tokenem) */
+	$columns['dp_clinic_panel'] = 'Panel kliniki';
 	return $columns;
 }
 
 add_action( 'manage_placowka_posts_custom_column', 'dp_admin_claims_column_content', 10, 2 );
 function dp_admin_claims_column_content( $column, $post_id ) {
+	if ( $column === 'dp_clinic_panel' ) {
+		$tok = function_exists( 'dp_clinic01_token' ) ? dp_clinic01_token( $post_id, true ) : (string) get_post_meta( $post_id, 'dp_clinic_token', true );
+		if ( $tok === '' ) {
+			$tok = wp_generate_password( 32, false, false );
+			update_post_meta( $post_id, 'dp_clinic_token', $tok );
+		}
+		$slug = get_post_field( 'post_name', $post_id );
+		$url  = home_url( '/panel-kliniki/?gabinet=' . rawurlencode( $slug ) . '&k=' . rawurlencode( $tok ) );
+		echo '<a class="button button-small" target="_blank" rel="noopener" href="' . esc_url( $url ) . '">Panel kliniki ↗</a>';
+		echo '<br><input type="text" readonly onclick="this.select()" value="' . esc_attr( $url ) . '" style="width:220px;margin-top:4px;font-size:11px;">';
+		return;
+	}
 	if ( $column === 'dp_partner' ) {
 		$is_partner = (string) get_post_meta( $post_id, 'dp_partner', true ) === '1';
 		$label      = $is_partner ? 'Partner: TAK' : 'Partner: nie';

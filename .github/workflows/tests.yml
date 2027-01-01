@@ -27,8 +27,14 @@ jobs:
       - name: Lint PHP snippet (wiz)
         run: php -l snippets/dp-wiz-01.php
 
+      - name: Lint PHP snippet (clinic)
+        run: php -l snippets/dp-clinic-01.php
+
       - name: Run PHP rules tests
         run: php tests/engine-rules.php
 
       - name: Run PHP wiz tests
         run: php tests/wiz-rules.php
+
+      - name: Run PHP clinic tests
+        run: php tests/clinic-rules.php

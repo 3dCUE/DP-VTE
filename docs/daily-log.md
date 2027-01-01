@@ -6,6 +6,17 @@
 - **Po podmianie `DP-PWA-01` v1.1 (test live 2026-12-29):** `/manifest.webmanifest` → **200** `application/manifest+json`, `/sw.js` → **200** `application/javascript`, `/dp-icon.svg` → **200** `image/svg+xml` — **PWA działa**.
 - **`DP-SEC-04` v2:** dodane `header_remove( 'X-Powered-By' )` (`send_headers` priorytet 0 + `admin_init`) — usunięcie `X-Powered-By: PHP/8.5` z nagłówków (do wgrania; po wgraniu sprawdzić live). Uwaga: nagłówek `Server: Apache` wymaga zmiany `ServerTokens Prod` w konfiguracji Apache (poza PHP).
 
+## 2026-12-29 — v0.14: Panel kliniki (`DP-CLINIC-01`) + liczniki wyświetleń
+- **Nowy `DP-CLINIC-01` (`snippets/dp-clinic-01.php`):** shortcode `[dentpilot_panel_kliniki]` na stronie `/panel-kliniki/?gabinet=<slug>&k=<TOKEN>&okres=7|30|90`; dostęp **tokenem** `dp_clinic_token` (`hash_equals`), `noindex,nofollow` (`wp_robots`).
+  - **Lista pacjentów** z okresu (`dp_lead` z meta `dp_clinic_id`): data, typ („Umów wizytę” gdy `dp_booking=1`, inaczej „Dossier”), imię + notatka o terminie, telefon (`tel:`), usługa, status, rabat %, link do dossier (`/panel-gabinetu/?lead=ID&t=TOKEN`).
+  - **Statystyki:** wyświetlenia wizytówki (okres + łącznie), wyświetlenia w wynikach triage (okres + łącznie), zgłoszenia w okresie, „Umów wizytę”, wizyty umówione; dziennik `dp_stat_daily` (60 dni, inkrement przez `dp_clinic01_bump`).
+  - **Eksport CSV** (`&csv=1`) z BOM UTF‑8 (Excel).
+- **`DP-WIZ-01` v1.4:** inkrement `dp_clinic01_bump($id,'views')` przy renderze wizytówki (front, nie admin).
+- **`DP-ENGINE-01` v0.12:** inkrement `dp_clinic01_bump($id,'results')` dla gabinetów zwróconych w `dp_engine01_triage`.
+- **`DP-ADMIN-CLAIMS`:** kolumna **„Panel kliniki”** — przycisk „Panel kliniki ↗” + pole z linkiem do skopiowania (token generowany automatycznie `dp_clinic_token`).
+- **Testy:** nowy `tests/clinic-rules.php` (**19/19**: okres, statusy, token, liczniki/dziennik, robots), `engine-rules.php` 112/112 (wersja 0.12), `wiz-rules.php` 50/50, `node --test` **8/8**, `php -l` OK; CI: lint `dp-clinic-01.php` + `clinic-rules.php`; `package.json test:php` rozszerzone.
+- **Do wgrania:** `DP-CLINIC-01` (**nowy**), `DP-WIZ-01` (v1.4), `DP-ENGINE-01` (v0.12), `DP-ADMIN-CLAIMS` + **utworzyć stronę `/panel-kliniki/`** z shortcodem `[dentpilot_panel_kliniki]` + purge → test → push.
+
 ## 2026-12-29 — v0.14.1: formularz edycji ukryty do weryfikacji OTP (2 kroki: kod → edycja)
 - **`DP-FORM-01`:** bez zweryfikowanego OTP widać **tylko „Krok 1: Wyślij kod weryfikacyjny”** i **„Krok 2: Podaj kod OTP”** (akcja `verify_otp`) — żadnych pól edycji danych/cen/godzin. Po poprawnym kodzie (sesja `dp_edit_ok_<post>_<md5(ip)>`, 30 min) renderuje się karta **„Edytuj dane wizytówki”** z pełnym formularzem (`save_changes`), emailem w ukrytym polu i komunikatem „Kod OTP zweryfikowany…”.
 - **`DP-SEC-01`:** nowa akcja `verify_otp` (sprawdza OTP, zakłada sesję edycji 30 min, komunikat + redirect); `save_changes` akceptuje **sesję edycji** albo (zgodność wstecz) ważny `dp_otp_code`; po zapisie sesja jest kasowana. Honeypot nadal po weryfikacji (403 tylko bot z wypełnionym hp i błędnym kodem).

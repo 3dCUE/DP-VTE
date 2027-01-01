@@ -16,7 +16,7 @@ function forbidden(needle, label) {
 }
 
 // Wersja i shortcode
-must("'0.11'", 'wersja 0.11');
+must("'0.12'", 'wersja 0.12');
 must("add_shortcode( 'dentpilot_analiza_ai'");
 must("id=\"dp-eng-open\"");
 
@@ -76,6 +76,7 @@ forbidden('>Najtaniej<', 'v0.9: brak chipa „Najtaniej”');
 forbidden('data-sort="slot"', 'v0.12: brak chipa „Najszybszy termin”');
 forbidden('Najszybszy termin', 'v0.12: brak chipa „Najszybszy termin”');
 must("get_post_meta( $id, 'nfz', true )", 'v0.12: NFZ z meta po przejęciu wizytówki');
+must('dp_clinic01_bump', 'v0.14: licznik wyświetleń w wynikach triage (panel kliniki)');
 
 // Overlay (czyste okno badania)
 ['id="dp-eng"', 'id="dp-eng-close"', 'dp-eng-lock', 'aria-label="Zamknij badanie"'].forEach((s) => must(s));

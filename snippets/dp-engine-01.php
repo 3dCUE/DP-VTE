@@ -32,7 +32,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 if ( ! defined( 'DP_ENGINE01_VERSION' ) ) {
-	define( 'DP_ENGINE01_VERSION', '0.11' );
+	define( 'DP_ENGINE01_VERSION', '0.12' );
 }
 
 /* -------------------------------------------------------------------------
@@ -1405,6 +1405,14 @@ function dp_engine01_ajax_triage() {
 	$cab = array( 'cabinets' => array(), 'city_label' => '', 'notice' => '', 'fallback' => false, 'sort' => $sort, 'total' => 0, 'nfz_total' => 0, 'has_more' => false, 'offset' => $offset, 'limit' => $limit, 'discount_tier' => 0 );
 	if ( empty( $result['red_flag'] ) ) {
 		$cab = dp_engine01_find_cabinets( $in['city'], $result['service_keys'], ! empty( $in['nfz'] ), $lat, $lon, $limit, $sort, $offset, $min_disc );
+		/* v0.12 (v0.14): licznik wyświetleń gabinetów w wynikach triage (panel kliniki) */
+		if ( function_exists( 'dp_clinic01_bump' ) && ! empty( $cab['cabinets'] ) ) {
+			foreach ( $cab['cabinets'] as $cb ) {
+				if ( ! empty( $cb['id'] ) ) {
+					dp_clinic01_bump( (int) $cb['id'], 'results' );
+				}
+			}
+		}
 	}
 
 	wp_send_json_success(

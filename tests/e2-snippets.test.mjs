@@ -105,6 +105,33 @@ function forbidden(src, needle, label) {
   ['Program partnerski', "'dp_partner'", 'dp_partner_toggle'].forEach((x) => must(a, x));
   /* v0.9.1: wyraźne przyciski akceptacji + odporny handler (ta sama osoba / brak maila) */
   ['Akceptuj zgłoszenie', 'button-primary', 'existing_owner !==', 'Brak e-maila w zgłoszeniu', 'właściciel już przypisany'].forEach((x) => must(a, x));
+  /* v0.14: kolumna „Panel kliniki” (link z tokenem) */
+  ['Panel kliniki', 'dp_clinic_token', '/panel-kliniki/?gabinet='].forEach((x) => must(a, x));
+}
+
+/* --- DP-CLINIC-01 (v0.14): panel kliniki — pacjenci, statystyki, CSV --- */
+{
+  const c = read('../snippets/dp-clinic-01.php');
+  [
+    "add_shortcode( 'dentpilot_panel_kliniki'",
+    'dp_clinic01_token',
+    'dp_clinic01_bump',
+    'dp_clinic01_leads',
+    'dp_clinic01_row',
+    'hash_equals',
+    'dp_clinic01_robots',
+    'noindex',
+    'dp_booking',
+    'dp_contact_phone',
+    'dp_partner_discount',
+    'dp_stat_views',
+    'dp_stat_results',
+    'dp_stat_daily',
+    'Eksport CSV',
+    'text/csv',
+    'fputcsv',
+    'panel-gabinetu/?lead=',
+  ].forEach((s) => must(c, s));
 }
 
 /* --- DP-WIZ-01 (v0.10): wizytówka gabinetu na froncie --- */
@@ -131,6 +158,8 @@ function forbidden(src, needle, label) {
   /* v0.13: badge „Wizytówka zweryfikowana” i „Program partnerski DentPilot” usunięte */
   forbidden(w, 'Wizytówka zweryfikowana', 'v0.13: bez badge „zweryfikowana”');
   forbidden(w, 'Program partnerski DentPilot', 'v0.13: bez badge „Program partnerski”');
+  /* v0.14: panel kliniki — licznik wyświetleń wizytówki */
+  must(w, 'dp_clinic01_bump', 'v0.14: licznik wyświetleń wizytówki (panel kliniki)');
   forbidden(w, "'Telefon'", 'v1.1: telefon gabinetu ukryty na wizytówce');
   forbidden(w, 'tel:', 'v1.1: brak linku tel: na wizytówce');
 }

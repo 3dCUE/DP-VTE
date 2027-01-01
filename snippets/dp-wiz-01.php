@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 if ( ! defined( 'DP_WIZ01_VERSION' ) ) {
-	define( 'DP_WIZ01_VERSION', '1.3' );
+	define( 'DP_WIZ01_VERSION', '1.4' );
 }
 
 if ( ! function_exists( 'dp_wiz01_catalog' ) ) {
@@ -299,6 +299,10 @@ if ( ! function_exists( 'dp_wiz01_render' ) ) {
 			return '';
 		}
 		$content = (string) $post->post_content;
+		/* v1.4 (v0.14): licznik wyświetleń wizytówki (panel kliniki) */
+		if ( function_exists( 'dp_clinic01_bump' ) && ! is_admin() ) {
+			dp_clinic01_bump( (int) $post_id, 'views' );
+		}
 
 		$owner_email = sanitize_email( get_post_meta( $post_id, 'owner_email', true ) );
 		$claimed     = ( $owner_email !== '' );
