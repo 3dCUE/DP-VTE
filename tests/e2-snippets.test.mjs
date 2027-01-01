@@ -70,6 +70,8 @@ function forbidden(src, needle, label) {
   ['dp_declared_submitted', 'dp_services_declared[]', 'dp_equipment[]', 'CBCT / tomograf'].forEach((s) => must(f, s));
   /* v0.12: 24/7 checkbox, NFZ checkbox, jedna lista zabiegów, radia rabatów, bez „do”, bez terminu */
   ['dp_hours_247', 'Czynne 24/7', 'dp-form01-h247', 'dp_nfz', 'Gabinet ma umowę z NFZ', 'dp-form01-disc', 'type="radio"', '&minus;10%', 'Zakres zabiegów (zaznacz wszystkie wykonywane zabiegi)'].forEach((s) => must(f, s));
+  /* v0.14.1: edycja dopiero po weryfikacji OTP (sesja dp_edit_ok_) */
+  ['verify_otp', 'Zweryfikuj kod', 'Edytuj dane wizytówki', 'dp_form01_edit_session', 'dp_edit_ok_'].forEach((s) => must(f, s));
   ['[max]', 'dp_slot_days', 'Najbliższy wolny termin', 'name="dp_specs[]"', 'value="247"'].forEach((s) => forbidden(f, s, 'v0.12: formularz bez ' + s));
   /* E4.5: rabat DentPilot per zabieg (0/3/5/10%) — v0.12: radioboxy &minus;3% / &minus;5% / &minus;10% */
   ['[discount]', 'Rabat DentPilot', '&minus;3%', '&minus;5%', '&minus;10%'].forEach((s) => must(f, s));
@@ -81,7 +83,7 @@ function forbidden(src, needle, label) {
 /* --- DP-SEC-01 (zapis nowych pól) --- */
 {
   const s = read('../snippets/dp-sec-01.php');
-  ['dp_declared_submitted', 'dp_services_declared', 'dp_equipment', 'cbct', 'mikroskop', 'dp_hours_247', '$all_247', 'dp_nfz_submitted', "'nfz'", "$changes_meta['specjalizacje'] = $decl"].forEach((x) => must(s, x));
+  ['dp_declared_submitted', 'dp_services_declared', 'dp_equipment', 'cbct', 'mikroskop', 'dp_hours_247', '$all_247', 'dp_nfz_submitted', "'nfz'", "$changes_meta['specjalizacje'] = $decl", "'verify_otp'", 'dp_edit_ok_'].forEach((x) => must(s, x));
   forbidden(s, 'dp_slot_days', 'v0.12: dp_slot_days nie jest już zapisywane');
   /* E4.5: zapis rabatu (0/3/5/10) w cennik_widelki */
   ['$row[\'discount\']', "'discount' => $disc_p", 'array( 0, 3, 5, 10 )'].forEach((x) => must(s, x));

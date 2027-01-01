@@ -15,7 +15,7 @@ function dp_register_manage_security_hooks() {
 	}
 
 	$action = sanitize_key( wp_unslash( $_POST['dp_manage_action'] ) );
-	if ( ! in_array( $action, array( 'send_otp', 'save_changes' ), true ) ) {
+	if ( ! in_array( $action, array( 'send_otp', 'verify_otp', 'save_changes' ), true ) ) {
 		wp_die( 'Nieprawidłowa akcja.', 400 );
 	}
 
@@ -101,9 +101,32 @@ function dp_register_manage_security_hooks() {
 		wp_safe_redirect( $redirect_base );
 		exit;
 	}
+	/* v0.14.1: krok 2 — weryfikacja OTP; po poprawnym kodzie sesja edycji (30 min) i pokazanie formularza edycji */
+	if ( $action === 'verify_otp' ) {
+		$check_email = $owner_email ? $owner_email : $req_email;
+		$otp_ok      = is_email( $check_email ) && strlen( $otp_input ) === 6 && dp_verify_otp( $post->ID, $check_email, $otp_input );
+		if ( ! $otp_ok ) {
+			if ( $hp_filled ) {
+				wp_die( 'Żądanie odrzucone.', 403 );
+			}
+			set_transient( $notice_key, array( 'type' => 'err', 'text' => 'Nieprawidłowy lub wygasły kod OTP. Wyślij nowy kod i spróbuj ponownie.' ), 120 );
+			wp_safe_redirect( $redirect_base );
+			exit;
+		}
+		$edit_key = 'dp_edit_ok_' . $post->ID . '_' . md5( $ip );
+		set_transient( $edit_key, array( 'email' => $check_email, 'exp' => time() + 30 * MINUTE_IN_SECONDS ), 30 * MINUTE_IN_SECONDS );
+		set_transient( $notice_key, array( 'type' => 'ok', 'text' => 'Kod OTP poprawny — możesz edytować dane wizytówki (sesja 30 minut).' ), 120 );
+		wp_safe_redirect( $redirect_base );
+		exit;
+	}
+
 		if ( $action === 'save_changes' ) {
 		$check_email = $owner_email ? $owner_email : $req_email;
-		if ( ! is_email( $check_email ) || strlen( $otp_input ) !== 6 || ! dp_verify_otp( $post->ID, $check_email, $otp_input ) ) {
+		$edit_key    = 'dp_edit_ok_' . $post->ID . '_' . md5( $ip );
+		$edit_sess   = get_transient( $edit_key );
+		$sess_ok     = is_array( $edit_sess ) && ! empty( $edit_sess['email'] ) && strtolower( $edit_sess['email'] ) === strtolower( $check_email ) && (int) ( $edit_sess['exp'] ?? 0 ) >= time();
+		$otp_ok      = ( strlen( $otp_input ) === 6 ) && is_email( $check_email ) && dp_verify_otp( $post->ID, $check_email, $otp_input );
+		if ( ! is_email( $check_email ) || ( ! $sess_ok && ! $otp_ok ) ) {
 			/* v0.9.2: twarda blokada tylko dla botów (honeypot + brak poprawnego OTP); człowiek z poprawnym kodem przechodzi */
 			if ( $hp_filled ) {
 				wp_die( 'Żądanie odrzucone.', 403 );
@@ -297,6 +320,7 @@ function dp_register_manage_security_hooks() {
 			$status_note = 'Zapisano zmiany w wizytówce.';
 		}
 
+		delete_transient( 'dp_edit_ok_' . $post->ID . '_' . md5( $ip ) );
 		set_transient( $notice_key, array( 'type' => 'ok', 'text' => $status_note ), 120 );
 		wp_safe_redirect( $redirect_base );
 		exit;

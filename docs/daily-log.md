@@ -6,6 +6,12 @@
 - **Po podmianie `DP-PWA-01` v1.1 (test live 2026-12-29):** `/manifest.webmanifest` → **200** `application/manifest+json`, `/sw.js` → **200** `application/javascript`, `/dp-icon.svg` → **200** `image/svg+xml` — **PWA działa**.
 - **`DP-SEC-04` v2:** dodane `header_remove( 'X-Powered-By' )` (`send_headers` priorytet 0 + `admin_init`) — usunięcie `X-Powered-By: PHP/8.5` z nagłówków (do wgrania; po wgraniu sprawdzić live). Uwaga: nagłówek `Server: Apache` wymaga zmiany `ServerTokens Prod` w konfiguracji Apache (poza PHP).
 
+## 2026-12-29 — v0.14.1: formularz edycji ukryty do weryfikacji OTP (2 kroki: kod → edycja)
+- **`DP-FORM-01`:** bez zweryfikowanego OTP widać **tylko „Krok 1: Wyślij kod weryfikacyjny”** i **„Krok 2: Podaj kod OTP”** (akcja `verify_otp`) — żadnych pól edycji danych/cen/godzin. Po poprawnym kodzie (sesja `dp_edit_ok_<post>_<md5(ip)>`, 30 min) renderuje się karta **„Edytuj dane wizytówki”** z pełnym formularzem (`save_changes`), emailem w ukrytym polu i komunikatem „Kod OTP zweryfikowany…”.
+- **`DP-SEC-01`:** nowa akcja `verify_otp` (sprawdza OTP, zakłada sesję edycji 30 min, komunikat + redirect); `save_changes` akceptuje **sesję edycji** albo (zgodność wstecz) ważny `dp_otp_code`; po zapisie sesja jest kasowana. Honeypot nadal po weryfikacji (403 tylko bot z wypełnionym hp i błędnym kodem).
+- **Testy:** `e2-snippets` — form must (`verify_otp`, „Zweryfikuj kod”, „Edytuj dane wizytówki”, `dp_form01_edit_session`, `dp_edit_ok_`), sec must (`'verify_otp'`, `dp_edit_ok_`). Lokalnie: `php -l` OK, `node --test` 8/8, PHP 112/112 + 50/50.
+- **Do wgrania:** `DP-FORM-01`, `DP-SEC-01` + purge → test: wejście w „Edytuj” bez kodu pokazuje tylko OTP; po kodzie — pełny formularz.
+
 ## 2026-12-29 — v0.13.4 (`DP-LIST-01` v7.12): odstępy w wierszach usług, cena zawsze do prawej, krótkie przyciski w jednej linii
 - Wiersz usługi na **flex** (`justify-content:space-between; gap:8px`): nazwa `flex:1 1 auto; padding-right:8px`, cena/rabat `flex:0 0 auto; text-align:right` — teksty już się nie stykają, a cena bez rabatu też jest przy prawej krawędzi.
 - Stopka karty: przyciski **„Dojazd” / „Umów wizytę” / „Edytuj”** — krótsze etykiety, `white-space:nowrap`, `flex-wrap:nowrap`, gap 6 px, mniejsze paddingi (7×10) — mieszczą się w jednej linii.

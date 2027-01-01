@@ -257,6 +257,20 @@ if ( ! function_exists( 'dp_form01_pop_notice' ) ) {
 	}
 }
 
+if ( ! function_exists( 'dp_form01_edit_session' ) ) {
+	/** v0.14.1: sesja edycji po poprawnym OTP (transient 30 min, per IP+placówka). */
+	function dp_form01_edit_session( $post_id ) {
+		if ( ! function_exists( 'dp_get_client_ip' ) ) {
+			return null;
+		}
+		$s = get_transient( 'dp_edit_ok_' . (int) $post_id . '_' . md5( dp_get_client_ip() ) );
+		if ( ! is_array( $s ) || empty( $s['email'] ) || empty( $s['exp'] ) || (int) $s['exp'] < time() ) {
+			return null;
+		}
+		return $s;
+	}
+}
+
 if ( ! function_exists( 'dp_form01_catalog' ) ) {
 	function dp_form01_catalog() {
 		if ( function_exists( 'dp_get_specs_catalog' ) ) {
@@ -371,6 +385,8 @@ if ( ! function_exists( 'dp_form01_render' ) ) {
 		$spec_keys    = dp_form01_get_specs( $post, $catalog );
 		$prices       = dp_form01_get_prices( $post, $catalog );
 		$notice       = dp_form01_pop_notice( $post_id );
+		$edit_sess    = dp_form01_edit_session( $post_id );
+		$edit_ok      = ! empty( $edit_sess );
 		$form_action  = add_query_arg( 'gabinet', $post->post_name, $base_url );
 		$nonce        = wp_create_nonce( 'dp_manage_nonce_action' );
 		$days         = array(
@@ -419,34 +435,50 @@ if ( ! function_exists( 'dp_form01_render' ) ) {
 		}
 		$out .= '</div>';
 
-		$out .= '<div class="dp-form01-card">';
-		$out .= '<h3>Krok 1: Wyślij kod weryfikacyjny</h3>';
-		$out .= '<form method="post" action="' . esc_url( $form_action ) . '" class="dp-form01-form" autocomplete="off">';
-		$out .= '<input type="hidden" name="dp_manage_action" value="send_otp">';
-		$out .= '<input type="hidden" name="dp_manage_nonce" value="' . esc_attr( $nonce ) . '">';
-		$out .= '<input type="hidden" name="dp_gabinet_slug" value="' . esc_attr( $post->post_name ) . '">';
-		$out .= '<div class="dp-form01-hp" style="display:none" aria-hidden="true"><label>Pole techniczne <input type="text" name="dp_form_hp" tabindex="-1" autocomplete="off"></label></div>';
-		if ( $owner_email === '' ) {
-			$out .= '<label for="dp_owner_email_send">Twój adres e-mail *</label>';
-			$out .= '<input id="dp_owner_email_send" type="email" name="dp_owner_email" required placeholder="np. kontakt@gabinet.pl">';
+		/* v0.14.1: bez weryfikacji OTP pokazujemy TYLKO wysyłkę kodu i pole OTP — opcje edycji dopiero po weryfikacji */
+		if ( ! $edit_ok ) {
+			$out .= '<div class="dp-form01-card">';
+			$out .= '<h3>Krok 1: Wyślij kod weryfikacyjny</h3>';
+			$out .= '<form method="post" action="' . esc_url( $form_action ) . '" class="dp-form01-form" autocomplete="off">';
+			$out .= '<input type="hidden" name="dp_manage_action" value="send_otp">';
+			$out .= '<input type="hidden" name="dp_manage_nonce" value="' . esc_attr( $nonce ) . '">';
+			$out .= '<input type="hidden" name="dp_gabinet_slug" value="' . esc_attr( $post->post_name ) . '">';
+			$out .= '<div class="dp-form01-hp" style="display:none" aria-hidden="true"><label>Pole techniczne <input type="text" name="dp_form_hp" tabindex="-1" autocomplete="off"></label></div>';
+			if ( $owner_email === '' ) {
+				$out .= '<label for="dp_owner_email_send">Twój adres e-mail *</label>';
+				$out .= '<input id="dp_owner_email_send" type="email" name="dp_owner_email" required placeholder="np. kontakt@gabinet.pl">';
+			}
+			$out .= '<p><button type="submit" class="dp-form01-btn">Wyślij kod OTP</button></p>';
+			$out .= '</form></div>';
+
+			$out .= '<div class="dp-form01-card">';
+			$out .= '<h3>Krok 2: Podaj kod OTP</h3>';
+			$out .= '<form method="post" action="' . esc_url( $form_action ) . '" class="dp-form01-form" autocomplete="off">';
+			$out .= '<input type="hidden" name="dp_manage_action" value="verify_otp">';
+			$out .= '<input type="hidden" name="dp_manage_nonce" value="' . esc_attr( $nonce ) . '">';
+			$out .= '<input type="hidden" name="dp_gabinet_slug" value="' . esc_attr( $post->post_name ) . '">';
+			$out .= '<div class="dp-form01-hp" style="display:none" aria-hidden="true"><label>Pole techniczne <input type="text" name="dp_form_hp" tabindex="-1" autocomplete="off"></label></div>';
+			$out .= '<div class="dp-form01-grid">';
+			if ( $owner_email === '' ) {
+				$out .= '<div><label for="dp_owner_email_verify">E-mail użyty do weryfikacji *</label><input id="dp_owner_email_verify" type="email" name="dp_owner_email" required></div>';
+			}
+			$out .= '<div><label for="dp_otp_code">Kod OTP (6 cyfr) *</label><input id="dp_otp_code" type="text" name="dp_otp_code" maxlength="6" inputmode="numeric" pattern="\d{6}" required></div>';
+			$out .= '</div>';
+			$out .= '<p><button type="submit" class="dp-form01-btn">Zweryfikuj kod</button></p>';
+			$out .= '<p class="dp-form01-hint">Po poprawnym kodzie zobaczysz formularz edycji danych wizytówki.</p>';
+			$out .= '</form></div></div>';
+			return $out;
 		}
-		$out .= '<p><button type="submit" class="dp-form01-btn">Wyślij kod OTP</button></p>';
-		$out .= '</form></div>';
 
 		$out .= '<div class="dp-form01-card">';
-		$out .= '<h3>Krok 2: Podaj kod OTP i zapisz dane</h3>';
+		$out .= '<h3>Edytuj dane wizytówki</h3>';
+		$out .= '<p class="dp-form01-meta">Kod OTP zweryfikowany — sesja edycji ważna 30 minut.</p>';
 		$out .= '<form method="post" action="' . esc_url( $form_action ) . '" class="dp-form01-form" autocomplete="off">';
 		$out .= '<input type="hidden" name="dp_manage_action" value="save_changes">';
 		$out .= '<input type="hidden" name="dp_manage_nonce" value="' . esc_attr( $nonce ) . '">';
 		$out .= '<input type="hidden" name="dp_gabinet_slug" value="' . esc_attr( $post->post_name ) . '">';
+		$out .= '<input type="hidden" name="dp_owner_email" value="' . esc_attr( $edit_sess['email'] ) . '">';
 		$out .= '<div class="dp-form01-hp" style="display:none" aria-hidden="true"><label>Pole techniczne <input type="text" name="dp_form_hp" tabindex="-1" autocomplete="off"></label></div>';
-
-		$out .= '<div class="dp-form01-grid">';
-		if ( $owner_email === '' ) {
-			$out .= '<div><label for="dp_owner_email_save">E-mail użyty do weryfikacji *</label><input id="dp_owner_email_save" type="email" name="dp_owner_email" required></div>';
-		}
-		$out .= '<div><label for="dp_otp_code">Kod OTP (6 cyfr) *</label><input id="dp_otp_code" type="text" name="dp_otp_code" maxlength="6" inputmode="numeric" pattern="\d{6}" required></div>';
-		$out .= '</div>';
 
 		$out .= '<h4>Dane placówki</h4>';
 		$out .= '<div class="dp-form01-grid">';
