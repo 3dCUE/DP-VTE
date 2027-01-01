@@ -71,8 +71,8 @@ function forbidden(src, needle, label) {
   /* v0.12: 24/7 checkbox, NFZ checkbox, jedna lista zabiegów, radia rabatów, bez „do”, bez terminu */
   ['dp_hours_247', 'Czynne 24/7', 'dp-form01-h247', 'dp_nfz', 'Gabinet ma umowę z NFZ', 'dp-form01-disc', 'type="radio"', '&minus;10%', 'Zakres zabiegów (zaznacz wszystkie wykonywane zabiegi)'].forEach((s) => must(f, s));
   ['[max]', 'dp_slot_days', 'Najbliższy wolny termin', 'name="dp_specs[]"', 'value="247"'].forEach((s) => forbidden(f, s, 'v0.12: formularz bez ' + s));
-  /* E4.5: rabat DentPilot per zabieg (0/3/5/10%) */
-  ['[discount]', 'Rabat DentPilot', 'rabat 3%', 'rabat 5%', 'rabat 10%'].forEach((s) => must(f, s));
+  /* E4.5: rabat DentPilot per zabieg (0/3/5/10%) — v0.12: radioboxy &minus;3% / &minus;5% / &minus;10% */
+  ['[discount]', 'Rabat DentPilot', '&minus;3%', '&minus;5%', '&minus;10%'].forEach((s) => must(f, s));
   /* v0.9.2: honeypot ukryty display:none + neutralna nazwa (autofill przeglądarki nie może go wypełnić) */
   ['display:none', 'name="dp_form_hp"', 'Pole techniczne', 'autocomplete="off"'].forEach((s) => must(f, s));
   forbidden(f, 'Strona www <input');

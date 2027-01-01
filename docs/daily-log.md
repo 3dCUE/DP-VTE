@@ -6,6 +6,12 @@
 - **Po podmianie `DP-PWA-01` v1.1 (test live 2026-12-29):** `/manifest.webmanifest` → **200** `application/manifest+json`, `/sw.js` → **200** `application/javascript`, `/dp-icon.svg` → **200** `image/svg+xml` — **PWA działa**.
 - **`DP-SEC-04` v2:** dodane `header_remove( 'X-Powered-By' )` (`send_headers` priorytet 0 + `admin_init`) — usunięcie `X-Powered-By: PHP/8.5` z nagłówków (do wgrania; po wgraniu sprawdzić live). Uwaga: nagłówek `Server: Apache` wymaga zmiany `ServerTokens Prod` w konfiguracji Apache (poza PHP).
 
+## 2026-12-29 — v0.13.3: naprawa czerwonych testów (CI) po v0.12/v0.13
+- **Przyczyna (CI #9 czerwone):** (1) `tests/e2-snippets.test.mjs` nadal wymagał `rabat 3% / 5% / 10%` — w v0.12 rabaty to radioboxy `&minus;3% / &minus;5% / &minus;10%`; (2) `tests/engine-ui.test.mjs` wymagał `data-sort="price"` i `>Najtaniej<` w sekcji v0.7, choć te same napisy są zabronione w sekcji v0.9.
+- **Poprawka:** e2-snippets → must `&minus;3%`/`&minus;5%`/`&minus;10%`; engine-ui → usunięte z must `data-sort="price"` i `>Najtaniej<` (zostają w `forbidden`).
+- **Walidacja lokalna (nowe narzędzie):** przenośny **Node 20.18.1** w `brain/_node/` + uruchomione `node --test tests/*.test.mjs` → **8/8 plików testowych pass, 0 fail**; `php tests/engine-rules.php` 112/112, `php tests/wiz-rules.php` 50/50.
+- **Do zrobienia:** `git push origin main` (9 commitów: v0.12 → v0.13.3) → Actions zielone → **v0.14 panel kliniki**.
+
 ## 2026-12-29 — v0.13.2 (`DP-LIST-01` v7.11): cena i rabat w osobnych liniach po prawej + wyśrodkowane przyciski stopki
 - Wiersz usługi: **„od X zł”** i **„z DentPilot X% taniej”** w osobnych liniach (`display:block` w kontenerze `float:right;text-align:right`) — jedna pod drugą przy prawej krawędzi.
 - Stopka karty: `.dp-foot` → `display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:8px`, przyciski z `text-align:center` (Mapa / Dojazd, Umów wizytę, Zarządzaj wizytówką).
