@@ -136,7 +136,7 @@ function forbidden(src, needle, label) {
 /* --- DP-LIST-01 v7.9: bez badge „zweryfikowana”/„Program partnerski”, chip rabatu w linii, zebra, stopka gabinetu, „Umów wizytę” --- */
 {
   const l = read('../snippets/dp-list-01.php');
-  ['v7.11', 'dp_list_parse_widelki', 'dp_list_compact_hours', 'z DentPilot nawet', 'widelki_use', '% taniej</span>', '$meta_decl', '$display_keys', 'Ceny minimalne gabinetu', 'Umów wizytę', 'dp-book-btn', 'border:1px solid #64748b', '#eef2f7', 'display:block', 'justify-content:center'].forEach((s) => must(l, s));
+  ['v7.12', 'dp_list_parse_widelki', 'dp_list_compact_hours', 'z DentPilot nawet', 'widelki_use', '% taniej</span>', '$meta_decl', '$display_keys', 'Ceny minimalne gabinetu', 'Umów wizytę', 'dp-book-btn', 'border:1px solid #64748b', '#eef2f7', 'display:block', 'justify-content:center', 'gap:8px', 'flex-wrap:nowrap', '>Edytuj<', '>Dojazd<'].forEach((s) => must(l, s));
   forbidden(l, 'Wizytówka zweryfikowana', 'v7.9: bez badge „zweryfikowana”');
   forbidden(l, 'Program partnerski<', 'v7.9: bez badge „Program partnerski”');
   forbidden(l, "get_post_meta( $pid, 'telefon'", 'v7.7: telefon ukryty na liście');
