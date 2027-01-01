@@ -128,6 +128,8 @@ function forbidden(src, needle, label) {
     'dp_stat_results',
     'dp_stat_daily',
     'Eksport CSV',
+    'Aktywność dzienna',
+    "'typ'",
     'text/csv',
     'fputcsv',
     'panel-gabinetu/?lead=',

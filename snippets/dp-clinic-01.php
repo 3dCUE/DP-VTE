@@ -9,7 +9,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 if ( ! defined( 'DP_CLINIC01_VERSION' ) ) {
-	define( 'DP_CLINIC01_VERSION', '1.0' );
+	define( 'DP_CLINIC01_VERSION', '1.1' );
 }
 
 if ( ! function_exists( 'dp_clinic01_period_days' ) ) {
@@ -172,6 +172,19 @@ if ( ! function_exists( 'dp_clinic01_render' ) ) {
 		foreach ( (array) $leads as $lead ) {
 			$rows[] = dp_clinic01_row( $lead );
 		}
+		$rows_all = $rows;
+		/* v1.1: filtr typu zgłoszenia (wszystkie / dossier / umów wizytę) */
+		$typ = isset( $_GET['typ'] ) ? sanitize_key( wp_unslash( $_GET['typ'] ) ) : '';
+		if ( $typ === 'dossier' || $typ === 'booking' ) {
+			$rows = array_values(
+				array_filter(
+					$rows,
+					function ( $r ) use ( $typ ) {
+						return $typ === 'booking' ? $r['type'] === 'Umów wizytę' : $r['type'] === 'Dossier';
+					}
+				)
+			);
+		}
 		if ( ! empty( $_GET['csv'] ) ) {
 			dp_clinic01_csv( $rows );
 		}
@@ -191,7 +204,7 @@ if ( ! function_exists( 'dp_clinic01_render' ) ) {
 		}
 		$bookings = 0;
 		$done     = 0;
-		foreach ( $rows as $r ) {
+		foreach ( $rows_all as $r ) {
 			if ( $r['type'] === 'Umów wizytę' ) {
 				$bookings++;
 			}
@@ -223,20 +236,53 @@ if ( ! function_exists( 'dp_clinic01_render' ) ) {
 		$out .= '<div class="dp-clinic-bar">';
 		foreach ( array( 7 => '7 dni', 30 => '30 dni', 90 => '90 dni' ) as $d => $lbl ) {
 			$cls  = ( $days === $d ) ? ' class="is-active"' : '';
-			$out .= '<a' . $cls . ' href="' . esc_url( add_query_arg( 'okres', $d, $base ) ) . '">' . esc_html( $lbl ) . '</a>';
+			$args = array( 'okres' => $d );
+			if ( $typ !== '' ) {
+				$args['typ'] = $typ;
+			}
+			$out .= '<a' . $cls . ' href="' . esc_url( add_query_arg( $args, $base ) ) . '">' . esc_html( $lbl ) . '</a>';
 		}
-		$out .= '<a href="' . esc_url( add_query_arg( array( 'okres' => $days, 'csv' => 1 ), $base ) ) . '">Eksport CSV</a>';
+		foreach ( array( '' => 'Wszystkie', 'dossier' => 'Dossier', 'booking' => 'Umów wizytę' ) as $tk => $tl ) {
+			$cls  = ( $typ === $tk ) ? ' class="is-active"' : '';
+			$args = array( 'okres' => $days );
+			if ( $tk !== '' ) {
+				$args['typ'] = $tk;
+			}
+			$out .= '<a' . $cls . ' href="' . esc_url( add_query_arg( $args, $base ) ) . '">' . esc_html( $tl ) . '</a>';
+		}
+		$args_csv = array( 'okres' => $days, 'csv' => 1 );
+		if ( $typ !== '' ) {
+			$args_csv['typ'] = $typ;
+		}
+		$out .= '<a href="' . esc_url( add_query_arg( $args_csv, $base ) ) . '">Eksport CSV</a>';
 		$out .= '</div>';
 
 		$out .= '<h3>Statystyki</h3><div class="dp-clinic-stats">';
 		$out .= '<div class="dp-clinic-stat"><b>' . (int) $period_views . '</b><span>wyświetlenia wizytówki (' . (int) $days . ' dni)</span></div>';
 		$out .= '<div class="dp-clinic-stat"><b>' . (int) $period_res . '</b><span>wyświetlenia w wynikach triage (' . (int) $days . ' dni)</span></div>';
-		$out .= '<div class="dp-clinic-stat"><b>' . (int) count( $rows ) . '</b><span>zgłoszenia w okresie (dossier + wizyty)</span></div>';
+		$out .= '<div class="dp-clinic-stat"><b>' . (int) count( $rows_all ) . '</b><span>zgłoszenia w okresie (dossier + wizyty)</span></div>';
 		$out .= '<div class="dp-clinic-stat"><b>' . (int) $bookings . '</b><span>„Umów wizytę” w okresie</span></div>';
 		$out .= '<div class="dp-clinic-stat"><b>' . (int) $done . '</b><span>wizyty umówione</span></div>';
 		$out .= '<div class="dp-clinic-stat"><b>' . (int) $views_total . '</b><span>wyświetlenia wizytówki (łącznie)</span></div>';
 		$out .= '<div class="dp-clinic-stat"><b>' . (int) $res_total . '</b><span>wyniki triage (łącznie)</span></div>';
 		$out .= '</div>';
+
+		/* v1.1: dzienna aktywność (wyświetlenia wizytówki + wyniki triage) — tylko dni z ruchem */
+		$day_rows_html = '';
+		$max_show      = min( $days, 30 );
+		for ( $i = 0; $i < $max_show; $i++ ) {
+			$d  = date( 'Y-m-d', strtotime( current_time( 'mysql' ) ) - $i * DAY_IN_SECONDS );
+			$dv = isset( $daily[ $d ]['views'] ) ? (int) $daily[ $d ]['views'] : 0;
+			$dr = isset( $daily[ $d ]['results'] ) ? (int) $daily[ $d ]['results'] : 0;
+			if ( $dv === 0 && $dr === 0 ) {
+				continue;
+			}
+			$day_rows_html .= '<tr><td>' . esc_html( $d ) . '</td><td>' . (int) $dv . '</td><td>' . (int) $dr . '</td></tr>';
+		}
+		if ( $day_rows_html !== '' ) {
+			$out .= '<h3>Aktywność dzienna (ostatnie ' . (int) $max_show . ' dni)</h3>';
+			$out .= '<table class="dp-clinic-table"><thead><tr><th>Dzień</th><th>Wyświetlenia wizytówki</th><th>Wyświetlenia w wynikach triage</th></tr></thead><tbody>' . $day_rows_html . '</tbody></table>';
+		}
 
 		$out .= '<h3>Pacjenci (' . (int) count( $rows ) . ')</h3>';
 		if ( empty( $rows ) ) {

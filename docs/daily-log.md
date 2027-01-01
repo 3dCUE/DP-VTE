@@ -6,6 +6,11 @@
 - **Po podmianie `DP-PWA-01` v1.1 (test live 2026-12-29):** `/manifest.webmanifest` → **200** `application/manifest+json`, `/sw.js` → **200** `application/javascript`, `/dp-icon.svg` → **200** `image/svg+xml` — **PWA działa**.
 - **`DP-SEC-04` v2:** dodane `header_remove( 'X-Powered-By' )` (`send_headers` priorytet 0 + `admin_init`) — usunięcie `X-Powered-By: PHP/8.5` z nagłówków (do wgrania; po wgraniu sprawdzić live). Uwaga: nagłówek `Server: Apache` wymaga zmiany `ServerTokens Prod` w konfiguracji Apache (poza PHP).
 
+## 2026-12-29 — v0.14.2 (`DP-CLINIC-01` v1.1): filtr typu zgłoszeń + tabela aktywności dziennej w panelu kliniki
+- **Filtr typu:** przyciski **Wszystkie / Dossier / Umów wizytę** (`?typ=dossier|booking`) — lista i eksport CSV respektują filtr; statystyki (bookings, umówione, zgłoszenia) liczone z pełnego okresu (`$rows_all`).
+- **Tabela „Aktywność dzienna”** (ostatnie min(okres,30) dni): dzień, wyświetlenia wizytówki, wyświetlenia w wynikach triage — tylko dni z ruchem (z `dp_stat_daily`).
+- **Testy:** e2-snippets must (`Aktywność dzienna`, `'typ'`), `php -l` OK, node 8/8, PHP 112 + 50 + 19. **Do wgrania: `DP-CLINIC-01` v1.1 + purge; potem push.**
+
 ## 2026-12-29 — v0.14: Panel kliniki (`DP-CLINIC-01`) + liczniki wyświetleń
 - **Nowy `DP-CLINIC-01` (`snippets/dp-clinic-01.php`):** shortcode `[dentpilot_panel_kliniki]` na stronie `/panel-kliniki/?gabinet=<slug>&k=<TOKEN>&okres=7|30|90`; dostęp **tokenem** `dp_clinic_token` (`hash_equals`), `noindex,nofollow` (`wp_robots`).
   - **Lista pacjentów** z okresu (`dp_lead` z meta `dp_clinic_id`): data, typ („Umów wizytę” gdy `dp_booking=1`, inaczej „Dossier”), imię + notatka o terminie, telefon (`tel:`), usługa, status, rabat %, link do dossier (`/panel-gabinetu/?lead=ID&t=TOKEN`).
