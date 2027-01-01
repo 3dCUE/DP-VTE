@@ -6,6 +6,12 @@
 - **Po podmianie `DP-PWA-01` v1.1 (test live 2026-12-29):** `/manifest.webmanifest` → **200** `application/manifest+json`, `/sw.js` → **200** `application/javascript`, `/dp-icon.svg` → **200** `image/svg+xml` — **PWA działa**.
 - **`DP-SEC-04` v2:** dodane `header_remove( 'X-Powered-By' )` (`send_headers` priorytet 0 + `admin_init`) — usunięcie `X-Powered-By: PHP/8.5` z nagłówków (do wgrania; po wgraniu sprawdzić live). Uwaga: nagłówek `Server: Apache` wymaga zmiany `ServerTokens Prod` w konfiguracji Apache (poza PHP).
 
+## 2026-12-29 — E3.1: narzędzie etykietowania klatek (offline) + instrukcja
+- **`tools/labeler/index.html` (v1.0):** samodzielna strona HTML/JS (zero zależności, zero CDN): wczytanie zdjęć lub wideo (wyodrębnianie klatek co 2 s, do 45 z materiału ≤ 90 s), etykietowanie **O1 region (1–6)**: `zeby/dziasla/gardlo/twarz/tlo/inne` i **O2 orientacja (Q W E R T Y)**: `przod/bok_lewy/bok_prawy/gora/dol/zgryz`, automatyczne przejście po wybraniu obu, klawisze (`→/Enter`, `←`, `Backspace`, `S`), miniatury, pasek postępu, `localStorage` (`dp_labeler_v1`), **eksport JSON/CSV** (`{file, frame_t, session, region, orientation}`), import JSON, reset sesji.
+- **`docs/labeler-howto.md`:** instrukcja (identyfikatory sesji bez PII, 2 etykietujących + adjudykacja, podział 70/15/15 **po sesji**, format plików, uwagi RODO).
+- **Testy:** `tests/labeler.test.mjs` (klasy, klawisze, eksport, brak URL sieciowych) — w `npm test`; `node --test` → **9/9**.
+- **Do zrobienia użytkownika (E3.1):** nagrania demo (bez twarzy, zgody `docs/consent-rd.md`) → etykietowanie → pierwsze 300–500 klatek; potem E3.2 (trening baseline poza produkcją).
+
 ## 2026-12-29 — v0.14.2 (`DP-CLINIC-01` v1.1): filtr typu zgłoszeń + tabela aktywności dziennej w panelu kliniki
 - **Filtr typu:** przyciski **Wszystkie / Dossier / Umów wizytę** (`?typ=dossier|booking`) — lista i eksport CSV respektują filtr; statystyki (bookings, umówione, zgłoszenia) liczone z pełnego okresu (`$rows_all`).
 - **Tabela „Aktywność dzienna”** (ostatnie min(okres,30) dni): dzień, wyświetlenia wizytówki, wyświetlenia w wynikach triage — tylko dni z ruchem (z `dp_stat_daily`).

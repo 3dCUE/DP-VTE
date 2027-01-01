@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DentPilot — Etykietowanie klatek (E3.1)</title>
+<style>
+  :root{--bg:#0f172a;--card:#1e293b;--line:#334155;--txt:#e2e8f0;--muted:#94a3b8;--acc:#38bdf8;--ok:#22c55e;--warn:#f59e0b}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--txt)}
+  header{padding:10px 16px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  header h1{font-size:16px;margin:0 12px 0 0}
+  header .ver{font-size:12px;color:var(--muted)}
+  main{display:grid;grid-template-columns:1fr 330px;gap:14px;padding:14px;max-width:1500px;margin:0 auto}
+  .stage{background:#000;border:1px solid var(--line);border-radius:12px;display:flex;align-items:center;justify-content:center;min-height:420px;max-height:72vh;overflow:hidden}
+  .stage img{max-width:100%;max-height:72vh;display:block}
+  .side{display:flex;flex-direction:column;gap:10px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+  .card h3{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  button.opt{width:100%;text-align:left;background:#0f172a;border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:8px 10px;font-size:13px;cursor:pointer}
+  button.opt small{color:var(--muted);margin-left:4px}
+  button.opt.is-on{background:#0c4a6e;border-color:var(--acc);color:#fff}
+  button.act{background:var(--acc);border:0;color:#082f49;font-weight:700;border-radius:8px;padding:9px 12px;cursor:pointer}
+  button.act.sec{background:#334155;color:#e2e8f0}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .prog{font-size:12px;color:var(--muted)}
+  .badge{display:inline-block;background:#0f172a;border:1px solid var(--line);border-radius:999px;padding:2px 8px;font-size:12px}
+  input[type=text]{width:100%;background:#0f172a;border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:7px 9px}
+  label.file{display:inline-block;background:#334155;color:#e2e8f0;border-radius:8px;padding:8px 12px;cursor:pointer;font-size:13px}
+  label.file input{display:none}
+  .hidden{display:none}
+  .hint{font-size:12px;color:var(--muted);line-height:1.45}
+  @media(max-width:900px){main{grid-template-columns:1fr}.stage{min-height:240px}.stage img{max-height:45vh}}
+</style>
+</head>
+<body>
+<header>
+  <h1>DentPilot — etykietowanie klatek (R&amp;D, E3.1)</h1>
+  <span class="ver">v1.0 · lokalnie w przeglądarce · zero wysyłki na serwer</span>
+  <span class="badge" id="prog">0 / 0</span>
+</header>
+<main>
+  <section>
+    <div class="stage"><img id="shot" alt="klatka"></div>
+    <div class="card" style="margin-top:10px">
+      <div class="row">
+        <label class="file">Wybierz zdjęcia…<input id="fImages" type="file" accept="image/*" multiple></label>
+        <label class="file">Wybierz wideo…<input id="fVideo" type="file" accept="video/*"></label>
+        <button class="act sec" id="btnFrames" disabled>Wyodrębnij klatki (co 2 s)</button>
+        <button class="act sec" id="btnPrev">← Wstecz</button>
+        <button class="act" id="btnNext">Dalej →</button>
+        <button class="act sec" id="btnSkip">Pomiń</button>
+      </div>
+      <p class="hint" style="margin:8px 0 0">Klawisze: <b>1–6</b> region, <b>Q W E R T Y</b> orientacja, <b>→/Enter</b> następne, <b>←</b> poprzednie, <b>Backspace</b> wyczyść, <b>S</b> pomiń. Pliki pozostają na tym komputerze (localStorage + pliki pobierane ręcznie).</p>
+    </div>
+    <div class="card" id="thumbsCard" style="margin-top:10px">
+      <h3>Klatki</h3>
+      <div id="thumbs" class="row" style="max-height:160px;overflow:auto"></div>
+    </div>
+  </section>
+  <aside class="side">
+    <div class="card">
+      <h3>Sesja / źródło</h3>
+      <input type="text" id="session" placeholder="np. demo-2026-12-A (bez danych osobowych)">
+      <p class="hint" style="margin:6px 0 0">Nie wpisuj imion ani danych pacjenta. Identyfikator sesji służy do podziału 70/15/15 (klatki z jednej sesji trafiają do jednego zbioru).</p>
+    </div>
+    <div class="card">
+      <h3>O1 — region ujęcia (klawisze 1–6)</h3>
+      <div class="grid2" id="regionBtns"></div>
+    </div>
+    <div class="card">
+      <h3>O2 — orientacja (klawisze Q W E R T Y)</h3>
+      <div class="grid2" id="orientBtns"></div>
+    </div>
+    <div class="card">
+      <h3>Eksport / import</h3>
+      <div class="row">
+        <button class="act" id="btnJson">Eksport JSON</button>
+        <button class="act sec" id="btnCsv">Eksport CSV</button>
+        <label class="file">Import JSON…<input id="fImport" type="file" accept="application/json"></label>
+        <button class="act sec" id="btnReset">Wyczyść sesję</button>
+      </div>
+      <p class="hint" id="stat" style="margin:8px 0 0"></p>
+    </div>
+  </aside>
+</main>
+<script>
+/* DP-LABELER-START */
+const REGIONS = [ ['zeby','Zęby'], ['dziasla','Dziąsła'], ['gardlo','Gardło'], ['twarz','Twarz'], ['tlo','Tło'], ['inne','Inne'] ];
+const ORIENTS = [ ['przod','Przód'], ['bok_lewy','Bok lewy'], ['bok_prawy','Bok prawy'], ['gora','Góra'], ['dol','Dół'], ['zgryz','Zgryz'] ];
+const REGION_KEYS = { '1':'zeby','2':'dziasla','3':'gardlo','4':'twarz','5':'tlo','6':'inne' };
+const ORIENT_KEYS = { 'q':'przod','w':'bok_lewy','e':'bok_prawy','r':'gora','t':'dol','y':'zgryz' };
+const STORE = 'dp_labeler_v1';
+let S = { items: [], idx: 0, session: '' };
+const $ = (id) => document.getElementById(id);
+
+function renderButtons() {
+  const rb = $('regionBtns'); rb.innerHTML = '';
+  REGIONS.forEach(([k, label], i) => {
+    const b = document.createElement('button');
+    b.className = 'opt'; b.dataset.k = k;
+    b.innerHTML = label + ' <small>' + (i + 1) + '</small>';
+    b.addEventListener('click', () => setRegion(k));
+    rb.appendChild(b);
+  });
+  const ob = $('orientBtns'); ob.innerHTML = '';
+  ORIENTS.forEach(([k, label], i) => {
+    const b = document.createElement('button');
+    b.className = 'opt'; b.dataset.k = k;
+    b.innerHTML = label + ' <small>' + 'QWERTY'[i] + '</small>';
+    b.addEventListener('click', () => setOrient(k));
+    ob.appendChild(b);
+  });
+}
+
+function cur() { return S.items[S.idx] || null; }
+
+function render() {
+  const it = cur();
+  if (!it) {
+    $('shot').removeAttribute('src');
+    $('shot').style.visibility = 'hidden';
+    $('prog').textContent = '0 / 0';
+    $('stat').textContent = '';
+    renderButtons(); renderThumbs(); return;
+  }
+  $('shot').style.visibility = 'visible';
+  $('shot').src = it.src;
+  const done = S.items.filter((x) => x.region && x.orientation).length;
+  $('prog').textContent = (S.idx + 1) + ' / ' + S.items.length + ' · gotowe: ' + done;
+  document.querySelectorAll('#regionBtns .opt').forEach((b) => b.classList.toggle('is-on', b.dataset.k === it.region));
+  document.querySelectorAll('#orientBtns .opt').forEach((b) => b.classList.toggle('is-on', b.dataset.k === it.orientation));
+  $('stat').textContent = 'Oznaczone: ' + done + '/' + S.items.length + ' · brak regionu: ' + S.items.filter((x) => !x.region).length + ' · brak orientacji: ' + S.items.filter((x) => !x.orientation).length;
+  renderThumbs();
+  try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) { /* limit pamięci — eksportuj JSON */ }
+}
+
+function renderThumbs() {
+  const box = $('thumbs'); box.innerHTML = '';
+  S.items.forEach((it, i) => {
+    const img = document.createElement('img');
+    img.src = it.src;
+    img.title = it.name;
+    img.style.cssText = 'height:56px;border-radius:6px;border:2px solid ' + (i === S.idx ? '#38bdf8' : (it.region && it.orientation ? '#22c55e' : '#334155')) + ';cursor:pointer';
+    img.addEventListener('click', () => { S.idx = i; render(); });
+    box.appendChild(img);
+  });
+}
+
+function setRegion(k) { const it = cur(); if (!it) return; it.region = (it.region === k ? '' : k); render(); advanceIfDone(); }
+function setOrient(k) { const it = cur(); if (!it) return; it.orientation = (it.orientation === k ? '' : k); render(); advanceIfDone(); }
+function advanceIfDone() { const it = cur(); if (it && it.region && it.orientation && S.idx < S.items.length - 1) { S.idx++; render(); } }
+function next() { if (S.idx < S.items.length - 1) { S.idx++; render(); } }
+function prev() { if (S.idx > 0) { S.idx--; render(); } }
+function skip() { if (S.idx < S.items.length - 1) { S.idx++; render(); } }
+function clearCur() { const it = cur(); if (!it) return; it.region = ''; it.orientation = ''; render(); }
+
+function addItems(list) {
+  if (!list.length) return;
+  S.items = S.items.concat(list);
+  if (!S.items.length) S.idx = 0;
+  S.idx = Math.min(S.idx, S.items.length - 1);
+  render();
+}
+
+$('fImages').addEventListener('change', (ev) => {
+  const files = Array.from(ev.target.files || []);
+  let pending = files.length;
+  const out = [];
+  files.forEach((f) => {
+    const r = new FileReader();
+    r.onload = () => {
+      out.push({ id: f.name + '#' + Math.random().toString(36).slice(2, 8), name: f.name, t: null, src: r.result, region: '', orientation: '' });
+      pending--;
+      if (pending === 0) {
+        out.sort((a, b) => a.name.localeCompare(b.name));
+        addItems(out);
+      }
+    };
+    r.readAsDataURL(f);
+  });
+  ev.target.value = '';
+});
+
+let videoURL = null;
+$('fVideo').addEventListener('change', (ev) => {
+  const f = ev.target.files && ev.target.files[0];
+  if (!f) return;
+  if (videoURL) URL.revokeObjectURL(videoURL);
+  videoURL = URL.createObjectURL(f);
+  $('btnFrames').disabled = false;
+  $('btnFrames').dataset.url = videoURL;
+  $('btnFrames').dataset.name = f.name;
+});
+
+$('btnFrames').addEventListener('click', () => {
+  const url = $('btnFrames').dataset.url;
+  const vname = $('btnFrames').dataset.name || 'video';
+  if (!url) return;
+  const v = document.createElement('video');
+  v.preload = 'auto';
+  v.muted = true;
+  v.src = url;
+  v.addEventListener('loadedmetadata', () => {
+    const dur = Math.min(v.duration || 0, 90);
+    const times = [];
+    for (let t = 0.5; t < dur && times.length < 45; t += 2) {
+      times.push(Math.round(t * 10) / 10);
+    }
+    const c = document.createElement('canvas');
+    const ctx = c.getContext('2d');
+    const items = [];
+    let i = 0;
+    const grab = () => {
+      if (i >= times.length) {
+        items.sort((a, b) => a.t - b.t);
+        addItems(items);
+        return;
+      }
+      const t = times[i];
+      v.currentTime = t;
+      v.onseeked = () => {
+        const w = 640;
+        const h = Math.round(w * (v.videoHeight || 9) / (v.videoWidth || 16));
+        c.width = w;
+        c.height = h;
+        ctx.drawImage(v, 0, 0, w, h);
+        items.push({ id: vname + '@' + t, name: vname, t: t, src: c.toDataURL('image/jpeg', 0.72), region: '', orientation: '' });
+        i++;
+        setTimeout(grab, 30);
+      };
+    };
+    grab();
+  });
+  v.load();
+});
+
+function exportRecords() {
+  return S.items.map((it) => ({ file: it.name, frame_t: it.t, session: S.session || 'demo', region: it.region || '', orientation: it.orientation || '' }));
+}
+function download(name, text, mime) {
+  const b = new Blob([text], { type: mime });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(b);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+$('btnJson').addEventListener('click', () => {
+  download('labels-' + (S.session || 'demo') + '.json', JSON.stringify(exportRecords(), null, 2), 'application/json');
+});
+$('btnCsv').addEventListener('click', () => {
+  const rows = [ ['file', 'session', 'frame_t', 'region', 'orientation'] ].concat(
+    exportRecords().map((r) => [ r.file, r.session, r.frame_t == null ? '' : r.frame_t, r.region, r.orientation ])
+  );
+  const csv = rows.map((r) => r.map((v) => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n');
+  download('labels-' + (S.session || 'demo') + '.csv', csv, 'text/csv');
+});
+$('fImport').addEventListener('change', (ev) => {
+  const f = ev.target.files && ev.target.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const recs = JSON.parse(r.result);
+      (Array.isArray(recs) ? recs : []).forEach((rec) => {
+        const match = S.items.find((it) => it.name === rec.file && (it.t == null ? rec.frame_t == null || rec.frame_t === '' : String(it.t) === String(rec.frame_t)));
+        if (match) {
+          if (rec.region) match.region = rec.region;
+          if (rec.orientation) match.orientation = rec.orientation;
+        }
+      });
+      render();
+    } catch (e) {
+      alert('Nieprawidłowy plik JSON');
+    }
+  };
+  r.readAsText(f);
+  ev.target.value = '';
+});
+$('btnReset').addEventListener('click', () => {
+  if (confirm('Wyczyścić bieżącą sesję (klatki i etykiety)? Najpierw wyeksportuj JSON.')) {
+    S = { items: [], idx: 0, session: '' };
+    $('session').value = '';
+    try { localStorage.removeItem(STORE); } catch (e) {}
+    render();
+  }
+});
+
+document.addEventListener('keydown', (ev) => {
+  const tag = ((ev.target && ev.target.tagName) || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea') return;
+  const k = ev.key;
+  if (REGION_KEYS[k]) { ev.preventDefault(); setRegion(REGION_KEYS[k]); return; }
+  const lk = k.toLowerCase();
+  if (ORIENT_KEYS[lk]) { ev.preventDefault(); setOrient(ORIENT_KEYS[lk]); return; }
+  if (k === 'ArrowRight' || k === 'Enter' || k === ' ') { ev.preventDefault(); next(); return; }
+  if (k === 'ArrowLeft') { ev.preventDefault(); prev(); return; }
+  if (k === 'Backspace') { ev.preventDefault(); clearCur(); return; }
+  if (lk === 's') { ev.preventDefault(); skip(); return; }
+});
+
+$('session').addEventListener('input', () => { S.session = $('session').value.trim(); try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) {} });
+
+$('btnPrev').addEventListener('click', prev);
+$('btnNext').addEventListener('click', next);
+$('btnSkip').addEventListener('click', skip);
+
+(function init() {
+  try {
+    const raw = localStorage.getItem(STORE);
+    if (raw) {
+      const saved = JSON.parse(raw);
+      if (saved && Array.isArray(saved.items)) {
+        S = { items: saved.items, idx: Math.min(saved.idx || 0, saved.items.length ? saved.items.length - 1 : 0), session: saved.session || '' };
+        $('session').value = S.session;
+      }
+    }
+  } catch (e) {}
+  renderButtons();
+  render();
+})();
+
+
+</script>
+</body>
+</html>
