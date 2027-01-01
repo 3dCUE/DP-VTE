@@ -9,7 +9,7 @@ $dir  = $root . '/docs/parp';
 $out  = $dir . '/_PAKIET-DO-DRUKU.md';
 
 $files = array( 'README.md' );
-for ( $i = 1; $i <= 10; $i++ ) {
+for ( $i = 1; $i <= 11; $i++ ) {
 	$prefix = sprintf( '%02d-', $i );
 	foreach ( glob( $dir . '/' . $prefix . '*.md' ) as $f ) {
 		$files[] = basename( $f );
@@ -34,7 +34,7 @@ foreach ( $files as $name ) {
 }
 
 $header  = "# PAKIET DO DRUKU — DentPilot (MDR / PARP)\n\n";
-$header .= '> Wersja: 0.1 · Data: ' . date( 'Y-m-d' ) . " · Status: SZKICE do weryfikacji prawnej i konsultanta MDR.\n";
+$header .= '> Wersja: 0.1.1 · Data: ' . date( 'Y-m-d' ) . " · Status: SZKICE do weryfikacji prawnej i konsultanta MDR.\n";
 $header .= "> Plik wygenerowany przez `tools/build-parp-package.php` — edytuj pliki źródłowe w `docs/parp/`, potem uruchom skrypt ponownie.\n\n";
 $header .= "## Spis treści\n\n" . implode( "\n", $toc ) . "\n\n";
 $header .= '<div style="page-break-after: always;"></div>' . "\n\n";

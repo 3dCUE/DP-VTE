@@ -1,6 +1,6 @@
 # 09 — Wybór instrumentu wsparcia (PARP / Podkarpacie)
 
-> `SZKIC v0.1` (2027-01-01) · **do potwierdzenia w aktualnych regulaminach naborów** · `[instrument]`
+> `SZKIC v0.1.1` (2027-01-01) · **do potwierdzenia w aktualnych regulaminach naborów** · `[instrument]`
 
 ## 1. Sytuacja wyjściowa (stan na 2027-01-01)
 - Brak spółki — **spółka do utworzenia pod projekt**.
@@ -26,6 +26,7 @@
 3. **Ścieżka SMART** — rozważyć dopiero, gdy będzie spółka z zespołem i planem wdrożenia; obecnie ryzyko odrzucenia wysokie.
 
 ## 4. Pytania do zadania operatorowi/PARP na piśmie (przed decyzją)
+> Pełna lista pytań (**P-01…P-29**, grupy A–F), rejestr odpowiedzi i szkielet pisma: **`11-pytania-do-operatora.md`**. Poniżej skrót — 10 pytań.
 1. Czy przy braku spółki mogę aplikować jako osoba fizyczna / czy spółkę tworzy się po inkubacji? Jaki typ spółki i PKD?
 2. Jaka jest **maksymalna intensywność wsparcia** i **maksymalna kwota grantu** w bieżącym naborze (czy 600 000 zł + 15% jest dopuszczalne)?
 3. Czy **wynagrodzenie kierownika projektu (UoP)** jest kosztem kwalifikowalnym? Jakie limity stawek (średnie rynkowe)?
