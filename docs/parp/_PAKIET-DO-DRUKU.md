@@ -1,6 +1,6 @@
 # PAKIET DO DRUKU — DentPilot (MDR / PARP)
 
-> Wersja: 0.1 · Data: 2027-01-01 · Status: SZKICE do weryfikacji prawnej i konsultanta MDR.
+> Wersja: 0.1.1 · Data: 2027-01-01 · Status: SZKICE do weryfikacji prawnej i konsultanta MDR.
 > Plik wygenerowany przez `tools/build-parp-package.php` — edytuj pliki źródłowe w `docs/parp/`, potem uruchom skrypt ponownie.
 
 ## Spis treści
@@ -16,12 +16,13 @@
 - [08 — Ścieżka rozwoju i zasady przed złożeniem wniosku (stage‑gate)](#08-sciezka-rozwoju-i-zasady-przed-zlozeniem-wniosku-stage-gate) — `08-sciezka-rozwoju-i-zasady.md`
 - [09 — Wybór instrumentu wsparcia (PARP / Podkarpacie)](#09-wybor-instrumentu-wsparcia-parp-podkarpacie) — `09-wybor-instrumentu-parp.md`
 - [10 — Budżet wstępny projektu (12 miesięcy; 600 000 zł grantu + 15% wkładu)](#10-budzet-wstepny-projektu-12-miesiecy-600-000-zl-grantu-15-wkladu) — `10-budzet-wstepny.md`
+- [11 — Pytania do operatora/PARP na piśmie (przed decyzją)](#11-pytania-do-operatora-parp-na-pismie-przed-decyzja) — `11-pytania-do-operatora.md`
 
 <div style="page-break-after: always;"></div>
 
 # Pakiet dokumentacji regulacyjnej i projektowej — DentPilot (MDR / PARP)
 
-> **Status:** `SZKIC v0.1` (2027-01-01) — materiał roboczy do weryfikacji **prawnika i konsultanta MDR**. Nie stanowi porady prawnej ani dokumentacji zatwierdzonej.
+> **Status:** `SZKIC v0.1.1` (2027-01-01) — materiał roboczy do weryfikacji **prawnika i konsultanta MDR**. Nie stanowi porady prawnej ani dokumentacji zatwierdzonej.
 > **Właściciel dokumentu:** DentPilot (projekt R&D, docelowo wyrób medyczny — MDSW). **Wersja produktu w repo:** `DP-ENGINE-01` v0.12 / `DP-WIZ-01` v1.4 / `DP-CLINIC-01` v1.1.
 > **Kontekst finansowania:** ścieżka **inkubacja → wniosek PARP → projekt**; dokumenty są **instrument-agnostyczne** (pola `[instrument]` uzupełniane po wyborze programu). **Etap obecny: B+R / prototyp — nie wprowadzamy wyrobu do obrotu, brak deklaracji CE/MDR.**
 
@@ -39,12 +40,14 @@
 | 07 | `07-innowacyjnosc-parp.md` | stan techniki vs DentPilot, TRL, IP, komercjalizacja po certyfikacji |
 | 08 | `08-sciezka-rozwoju-i-zasady.md` | stage-gate: inkubacja → wniosek → projekt; zasady „wolno/nie wolno” |
 | 09 | `09-wybor-instrumentu-parp.md` | porównanie ścieżek (Platformy Startowe / SMART / FEPW) + rekomendacja + pytania do instytucji |
-| 10 | `10-budzet-wstepny.md` | budżet wstępny 12 miesięcy (600 000 + 15% wkładu) |
+| 10 | `10-budzet-wstepny.md` | budżet wstępny 12 miesięcy (600 000 + 15% wkładu; ryczałt 7%) |
+| 11 | `11-pytania-do-operatora.md` | pytania do operatora/PARP na piśmie (P-01…P-29, A–F), rejestr odpowiedzi, szkielet pisma |
 
 ## 2. Kontrola dokumentów
 | Wersja | Data | Zmiana | Autor |
 |---|---|---|---|
 | 0.1 | 2027-01-01 | utworzenie pakietu (Tor 1) | DentPilot / R&D |
+| 0.1.1 | 2027-01-01 | nowy dokument **11** (pytania do operatora + pismo + rejestr); **09**: odsyłacz do 11; **10**: budżet pod ryczałt 7% kosztów bezpośrednich (bez „rezerwy”, wariant R1/R2); README: spis dokumentów, rejestr uwag (§5) | DentPilot / R&D |
 
 ## 3. Zasady redakcji (obowiązujące w pakiecie)
 1. **Brak deklaracji medycznych** poza zakresem intended purpose; wszystkie funkcje AI opisane jako „wstępne obserwacje do weryfikacji przez lekarza”.
@@ -56,6 +59,13 @@
 1. Uruchom: `php tools/build-parp-package.php` → powstaje **`docs/parp/_PAKIET-DO-DRUKU.md`** (spis treści + wszystkie dokumenty + podziały stron).
 2. Otwórz `_PAKIET-DO-DRUKU.md` w VS Code → podgląd Markdown (`Ctrl+Shift+V`) → `Ctrl+P` → **Drukuj → Zapisz jako PDF** (A4, marginesy domyślne).
 3. Alternatywnie: dowolny edytor Markdown z eksportem do PDF/DOCX.
+
+## 5. Rejestr uwag prawnych i MDR (pod wersję 0.2)
+> Wersja **0.2** powstaje po przeglądzie pakietu przez prawnika i konsultanta MDR. Uwagi wpisujemy tutaj (po polsku), potem nanosimy je na dokumenty i podbijamy wersje.
+
+| # | Dokument | Uwaga (cytacja / streszczenie) | Źródło (prawnik / MDR / operator) | Decyzja (przyjęta / odrzucona / do wyjaśnienia) | Wersja |
+|---|---|---|---|---|---|
+| 1 | `[np. 01]` | `[ ]` | `[ ]` | `[ ]` | `[0.2]` |
 
 <div style="page-break-after: always;"></div>
 
@@ -426,7 +436,7 @@ Co miesiąc: przegląd ryzyk (`03`), postęp E‑etapów, zgodność z zasadami 
 
 # 09 — Wybór instrumentu wsparcia (PARP / Podkarpacie)
 
-> `SZKIC v0.1` (2027-01-01) · **do potwierdzenia w aktualnych regulaminach naborów** · `[instrument]`
+> `SZKIC v0.1.1` (2027-01-01) · **do potwierdzenia w aktualnych regulaminach naborów** · `[instrument]`
 
 ## 1. Sytuacja wyjściowa (stan na 2027-01-01)
 - Brak spółki — **spółka do utworzenia pod projekt**.
@@ -452,6 +462,7 @@ Co miesiąc: przegląd ryzyk (`03`), postęp E‑etapów, zgodność z zasadami 
 3. **Ścieżka SMART** — rozważyć dopiero, gdy będzie spółka z zespołem i planem wdrożenia; obecnie ryzyko odrzucenia wysokie.
 
 ## 4. Pytania do zadania operatorowi/PARP na piśmie (przed decyzją)
+> Pełna lista pytań (**P-01…P-29**, grupy A–F), rejestr odpowiedzi i szkielet pisma: **`11-pytania-do-operatora.md`**. Poniżej skrót — 10 pytań.
 1. Czy przy braku spółki mogę aplikować jako osoba fizyczna / czy spółkę tworzy się po inkubacji? Jaki typ spółki i PKD?
 2. Jaka jest **maksymalna intensywność wsparcia** i **maksymalna kwota grantu** w bieżącym naborze (czy 600 000 zł + 15% jest dopuszczalne)?
 3. Czy **wynagrodzenie kierownika projektu (UoP)** jest kosztem kwalifikowalnym? Jakie limity stawek (średnie rynkowe)?
@@ -472,26 +483,45 @@ Co miesiąc: przegląd ryzyk (`03`), postęp E‑etapów, zgodność z zasadami 
 
 # 10 — Budżet wstępny projektu (12 miesięcy; 600 000 zł grantu + 15% wkładu)
 
-> `SZKIC v0.1` (2027-01-01) · **kwoty i kwalifikowalność do potwierdzenia w regulaminie naboru** · `[instrument]` · `[sposób wniesienia wkładu]`
+> `SZKIC v0.1.1` (2027-01-01) · **kwoty i kwalifikowalność do potwierdzenia w regulaminie naboru** · `[instrument]` · `[sposób wniesienia wkładu]` · **ryczałt kosztów pośrednich: 7% kosztów bezpośrednich** `[stawka wg regulaminu — P-18 w 11]`
 
 ## 1. Założenia
 - Dofinansowanie **85% = 600 000 zł**; wkład własny **15% = 105 882 zł**; **razem 705 882 zł**.
+- **Koszty pośrednie = ryczałt 7% kosztów bezpośrednich** (podstawa: bezpośrednie faktycznie poniesione). Stąd: **koszty bezpośrednie × 1,07 = 705 882 zł** → **bezpośrednie 659 702,80 zł**, **ryczałt 46 179,20 zł**.
+- **Bez „rezerwy”** jako pozycji budżetowej (`[czy regulamin dopuszcza koszty nieprzewidziane — P-18]`). Wersja v0.1 mieszała ryczałt z rezerwą — usunięte.
 - **Czas trwania: 12 miesięcy** (`[6/9/12 — do potwierdzenia]`; 6 miesięcy uznajemy za zbyt krótkie na certyfikację i walidację).
 - Zespół: kierownik projektu (**UoP**, średnia rynkowa stawka), wsparcie wykonawcze (zlecenia), konsultant medyczny, doradztwo RA/QA, prawnik.
 - Wszystkie wydatki projektowe; **Twoje wynagrodzenie = wynagrodzenie kierownika projektu** (koszt kwalifikowalny `[do potwierdzenia]`).
+- Rozliczenie `[zaliczka/refundacja — P-10, P-22]`; VAT `[— P-09]`; zaokrąglenia groszowe `[sposób zaokrąglenia we wniosku — do potwierdzenia]`.
 
-## 2. Budżet — koszty bezpośrednie (szkielet)
-| # | Kategoria | Kwota (zł) | % | Szczegóły |
+## 2. Budżet — koszty bezpośrednie i ryczałt (wariant R1: łączna kwota bez zmian)
+| # | Kategoria | Kwota (zł) | % ogółu | Szczegóły |
 |---|---|---:|---:|---|
-| 1 | **Wynagrodzenie kierownika projektu — UoP** | **132 000** | 18,7% | 12 mies. × ok. 11 000 zł kosztu pracodawcy (brutto + składki) — średnia rynkowa `[do potwierdzenia stawką]` |
-| 2 | Developer / QA (UoP lub zlecenie/B2B) | 96 000 | 13,6% | 12 × 8 000 zł; backend, PWA, testy |
-| 3 | Prace B+R zlecone | 70 000 | 9,9% | etykietowanie danych (E3.1), wsparcie AI/ML (E3.2), przegląd bezpieczeństwa |
-| 4 | Certyfikacja i doradztwo RA/QA | 160 000 | 22,7% | MDR (klasa IIa), ISO 13485, IEC 62304, ISO 14971, AI Act, dokumentacja, audyt jednostki notyfikowanej, tłumaczenia |
-| 5 | Walidacja kliniczna | 105 000 | 14,9% | lekarz prowadzący/konsultant medyczny, koordynacja, opinia KE, ubezpieczenie OC |
-| 6 | Infrastruktura i sprzęt | 30 000 | 4,3% | hosting, domeny, telefony testowe (2–3), chmura treningowa |
-| 7 | Prawo, IP, RODO/DPIA, umowy, znak towarowy | 45 000 | 6,4% | prawnik, zgłoszenia IP/znak |
-| 8 | Koszty pośrednie (ryczałt) / rezerwa | 67 882 | 9,6% | ryczałt wg regulaminu (np. 7% lub 15% kosztów bezpośrednich) + rezerwa |
-| | **RAZEM** | **705 882** | 100% | w tym wkład własny **105 882 zł** |
+| 1 | **Wynagrodzenie kierownika projektu — UoP** | **132 000,00** | 18,70% | 12 mies. × ok. 11 000 zł kosztu pracodawcy (brutto + składki) — średnia rynkowa `[do potwierdzenia stawką]` |
+| 2 | Developer / QA (UoP lub zlecenie/B2B) | 96 000,00 | 13,60% | 12 × 8 000 zł; backend, PWA, testy |
+| 3 | Prace B+R zlecone | 75 000,00 | 10,63% | etykietowanie danych (E3.1), wsparcie AI/ML (E3.2), przegląd bezpieczeństwa |
+| 4 | Certyfikacja i doradztwo RA/QA | 170 000,00 | 24,08% | MDR (klasa IIa), ISO 13485, IEC 62304, ISO 14971, AI Act, dokumentacja, audyt jednostki notyfikowanej, tłumaczenia |
+| 5 | Walidacja kliniczna | 110 000,00 | 15,58% | lekarz prowadzący/konsultant medyczny, koordynacja, opinia KE, ubezpieczenie OC |
+| 6 | Infrastruktura i sprzęt | 31 702,80 | 4,49% | hosting, domeny, telefony testowe (2–3), chmura treningowa |
+| 7 | Prawo, IP, RODO/DPIA, umowy, znak towarowy | 45 000,00 | 6,38% | prawnik, zgłoszenia IP/znak |
+| | **Koszty bezpośrednie — razem** | **659 702,80** | 93,46% | suma pozycji 1–7 |
+| 8 | **Koszty pośrednie — ryczałt 7% kosztów bezpośrednich** | **46 179,20** | 6,54% | 7% × 659 702,80 zł = 46 179,20 zł; rozliczane ryczałtem (bez dokumentowania fakturami) `[stawka/podstawa wg regulaminu — P-18]` |
+| | **RAZEM** | **705 882,00** | 100% | grant 600 000,00 zł + wkład własny 105 882,00 zł |
+
+Kontrola: 132 000 + 96 000 + 75 000 + 170 000 + 110 000 + 31 702,80 + 45 000 = **659 702,80** → + 7% (46 179,20) = **705 882,00** (zaokrąglenie groszowe `[do ustalenia z operatorem]`).
+
+**Zmiana względem v0.1:** usunięto pozycję „rezerwa” (v0.1: ryczałt + rezerwa = 67 882,00); wolne **21 702,80 zł** przeniesiono do kosztów bezpośrednich: certyfikacja **+10 000,00**, walidacja kliniczna **+5 000,00**, prace B+R **+5 000,00**, infrastruktura **+1 702,80** (`[podział do potwierdzenia]`).
+
+### 2.1. Wariant R2 — bez podnoszenia kosztów bezpośrednich (alternatywa)
+| Pozycja | Kwota (zł) |
+|---|---:|
+| Koszty bezpośrednie (jak w v0.1) | 638 000,00 |
+| Koszty pośrednie — ryczałt 7% | 44 660,00 |
+| **Razem** | **682 660,00** |
+| Grant 85% | 580 261,00 |
+| Wkład własny 15% | 102 399,00 |
+
+Wybór wariantu: `[R1 (rekomendowany — pełne 600 000 zł grantu) / R2]` — po odpowiedzi operatora (P-05, P-18 w `11`).
 
 ## 3. Wkład własny — warianty (do wyboru po regulaminie)
 | Wariant | Kwota | Uwagi |
@@ -511,14 +541,136 @@ Co miesiąc: przegląd ryzyk (`03`), postęp E‑etapów, zgodność z zasadami 
 | 6–11 | Dokumentacja ISO 13485/IEC 62304/14971, audyt NB (jeśli dotyczy) | pakiet certyfikacyjny |
 | 10–12 | Analiza, CER, karta modelu, wnioski, rozliczenie | raport końcowy |
 
-## 5. Pozycje wymagające weryfikacji przed wnioskiem
-- `[ ]` intensywność wsparcia (85/15?) i maksymalna kwota (600 000 zł?)
-- `[ ]` ryczałt kosztów pośrednich i czy „rezerwa” jest dopuszczalna jako pozycja
-- `[ ]` limit wynagrodzenia kierownika i kwalifikowalność UoP
-- `[ ]` kwalifikowalność: certyfikacja, lekarz, KE, sprzęt, prawnik, znak towarowy
-- `[ ]` VAT (kwalifikowalny/niekwalifikowalny), data kwalifikowalności kosztów, okres trwałości
-- `[ ]` forma prawna spółki (sp. z o.o.?) i PKD; `[ ]` wkład własny — sposób wniesienia
+## 5. Pozycje wymagające weryfikacji przed wnioskiem (odsyłacze do `11`)
+- `[ ]` intensywność wsparcia (85/15?) i maksymalna kwota (600 000 zł?) — **P-05, P-06**
+- `[x]` ryczałt kosztów pośrednich przyjęty w budżecie jako **7% kosztów bezpośrednich**; „rezerwa” **wycofana** jako pozycja — `[ ]` potwierdzić z operatorem — **P-18**
+- `[ ]` limit wynagrodzenia kierownika i kwalifikowalność UoP — **P-11** (oraz developer: **P-12**)
+- `[ ]` kwalifikowalność: certyfikacja, lekarz/KE, sprzęt, prawnik, znak towarowy — **P-14…P-17**
+- `[ ]` VAT, data kwalifikowalności kosztów, okres trwałości — **P-09, P-20, P-21**
+- `[ ]` forma prawna spółki (sp. z o.o.?) i PKD; wkład własny — sposób wniesienia — **P-01, P-07, P-08**
+- `[ ]` wybór wariantu budżetu: **R1** (659 702,80 + ryczałt 46 179,20 = 705 882,00) / **R2** (638 000,00 + 44 660,00 = 682 660,00 → grant 580 261,00)
+- `[ ]` zaokrąglenia groszowe (bezpośrednie 659 702,80 + ryczałt 46 179,20 = 705 882,00) i sposób prezentacji kwot we wniosku
+
+<div style="page-break-after: always;"></div>
+
+# 11 — Pytania do operatora/PARP na piśmie (przed decyzją)
+
+> `SZKIC v0.1` (2027-01-01) · **do wysłania po wybraniu operatora/naboru** · `[operator]` · `[nabór]` · **nie jest poradą prawną**
+> Cel: uzyskać **pisemne** potwierdzenia przed złożeniem wniosku i przed ponoszeniem kosztów „pod projekt” (→ `08` stage-gate, `09` wybór instrumentu, `10` budżet). Pytania 1–10 w `09 §4` to skrót — pełna lista poniżej.
+
+## 1. Kontekst (do wklejenia w pismo)
+- Projekt: **DentPilot / DP-VTE** — oprogramowanie medyczne (MDSW, wstępnie klasa IIa wg MDR, reguła 11) w fazie **B+R/prototyp** (TRL 3–8 zależnie od elementu; `07`). **Brak decyzji CE/MDR** i brak wprowadzania do obrotu.
+- Model finansowania (docelowy): **inkubacja → wniosek PARP → projekt 12 miesięcy**; grant ok. **600 000 zł** + **15% wkładu własnego** (85/15).
+- Stan formalny: **brak spółki** (`[do utworzenia]`), zespół 1–2 osoby (kierownik projektu na UoP + wsparcie B+R zlecone).
+- Pytania dotyczą: formy prawnej, budżetu i kwalifikowalności, harmonogramu, IP, zgodności z innymi programami.
+
+## 2. Pytania (A–F)
+> Odpowiedzi prosimy **na piśmie** (e-mail z odpowiedzią albo pismo) — wpisujemy je do rejestru w §3 i odsyłamy do dokumentów `08`/`09`/`10`. `[ ]` = brak odpowiedzi.
+
+### A. Forma prawna i aplikowanie
+- **P-01** Czy przy braku spółki mogę aplikować jako osoba fizyczna, czy spółka musi istnieć już w dniu złożenia wniosku? Kiedy najpóźniej musi powstać (po inkubacji / przed podpisaniem umowy / przed pierwszą wypłatą)? Jaki typ spółki (sp. z o.o.?) i jakie PKD (np. 62.01.Z, 72.11.Z, 86.23.Z)? — *dotyczy: 08 §4, 09 §5.* Odpowiedź: `[ ]`
+- **P-02** Czy wspólnicy/kierownik projektu mogą być jednocześnie beneficjentem i wykonawcą? Jakie oświadczenia o braku powiązań są wymagane? — Odpowiedź: `[ ]`
+- **P-03** Czy osoba fizyczna może złożyć wniosek, jeśli spółka powstanie w trakcie? Co dzieje się z kosztami/wkładem poniesionymi przed utworzeniem spółki? — Odpowiedź: `[ ]`
+- **P-04** Czy zmiana formy prawnej (działalność jednoosobowa → sp. z o.o.) w trakcie projektu wymaga aneksu/zmiany wniosku? — Odpowiedź: `[ ]`
+
+### B. Finanse i wkład własny
+- **P-05** Jaka jest **maksymalna kwota grantu** i **maksymalna intensywność wsparcia** w bieżącym naborze — czy **600 000 zł + 15% wkładu (85%)** jest dopuszczalne? — *dotyczy: 10 §1–2.* Odpowiedź: `[ ]`
+- **P-06** Minimalna/maksymalna wartość projektu — czy **705 882 zł** mieści się w widełkach? — Odpowiedź: `[ ]`
+- **P-07** W jakiej formie można wnieść **wkład własny** (gotówka, wynagrodzenie kierownika, koszty własne)? Czy dopuszczalny jest wkład niepieniężny i co może być uznane za wkład (praca, IP)? — *dotyczy: 10 §3.* Odpowiedź: `[ ]`
+- **P-08** Czy wkład własny może stanowić wynagrodzenie kierownika projektu (w proporcji grant:wkład)? Jakie dokumenty potwierdzają wniesienie (lista płac, wyciągi, rejestr czasu)? — Odpowiedź: `[ ]`
+- **P-09** VAT — czy koszty brutto są kwalifikowalne, jeśli beneficjent odlicza VAT? Czy w modelu B2B2C (usługi dla gabinetów) obowiązuje zwolnienie z VAT? — Odpowiedź: `[ ]`
+- **P-10** Kiedy i w jakich transzach wypłacane jest dofinansowanie (zaliczka / refundacja)? Czy potrzebna jest płynność/środki pomostowe na start? — Odpowiedź: `[ ]`
+
+### C. Kwalifikowalność kosztów
+- **P-11** **Wynagrodzenie kierownika projektu (UoP)** — czy kwalifikowalne? Jakie limity stawek (średnie rynkowe) i maksymalny udział wynagrodzeń w budżecie? — *dotyczy: 10 poz. 1.* Odpowiedź: `[ ]`
+- **P-12** Developer/QA (UoP lub zlecenie/B2B) — czy kwalifikowalne obie formy? Jakie limity? — *10 poz. 2.* Odpowiedź: `[ ]`
+- **P-13** **Prace B+R zlecone** (etykietowanie danych E3.1, wsparcie AI/ML E3.2, przegląd bezpieczeństwa) — kwalifikowalność, limity, warunki powiązań z wykonawcą? — *10 poz. 3.* Odpowiedź: `[ ]`
+- **P-14** **Certyfikacja MDR (klasa IIa)**: jednostka notyfikowana/audyt, ISO 13485, IEC 62304, ISO 14971, AI Act, dokumentacja, tłumaczenia — czy wszystko kwalifikowalne w kosztach bezpośrednich? Czy jest limit na doradztwo/zlecenia? — *10 poz. 4.* Odpowiedź: `[ ]`
+- **P-15** **Walidacja kliniczna**: lekarz prowadzący/konsultant medyczny, koordynacja, opinia komisji etycznej (KE), ubezpieczenie OC — kwalifikowalne? Czy badanie z udziałem pacjentów wymaga KE w projekcie B+R? — *10 poz. 5.* Odpowiedź: `[ ]`
+- **P-16** **Prawo, IP, RODO/DPIA, umowy, znak towarowy (UPRP)** — kwalifikowalne? — *10 poz. 7.* Odpowiedź: `[ ]`
+- **P-17** **Infrastruktura i sprzęt**: hosting, domeny, telefony testowe (2–3), chmura treningowa — kwalifikowalne? Limity dla środków trwałych/wyposażenia? — *10 poz. 6.* Odpowiedź: `[ ]`
+- **P-18** **Koszty pośrednie — ryczałt**: jaka stawka w naborze (**7%** / 15% / inna) i od jakiej podstawy (koszty bezpośrednie poniesione)? Czy w budżecie można ująć **rezerwę / koszty nieprzewidziane** jako pozycję? — *dotyczy: 10 §1–2 (przyjęto ryczałt 7%, bez rezerwy).* Odpowiedź: `[ ]`
+- **P-19** Czy koszty **utrzymania po zakończeniu projektu** (hosting, domeny, utrzymanie modelu) są kwalifikowalne w okresie trwałości, czy muszą być pokryte z własnych środków? — Odpowiedź: `[ ]`
+
+### D. Harmonogram i rozliczenia
+- **P-20** Maksymalny/minimalny **czas trwania projektu** — czy 12 miesięcy jest dopuszczalne? Jaki jest **okres trwałości** (lata, obowiązki)? — *dotyczy: 10 §4, 08 §4.* Odpowiedź: `[ ]`
+- **P-21** **Data kwalifikowalności kosztów** — od kiedy (od dnia złożenia wniosku / podpisania umowy / rozpoczęcia projektu)? Czy koszty poniesione przed umową (dokumentacja, zgody, rejestr czasu) mogą być uznane za wkład własny? — Odpowiedź: `[ ]`
+- **P-22** **Rozliczenie** — zaliczkowo/refundacyjnie, w jakich transzach? Czy obowiązują kamienie milowe/etapy? Czy przesunięcia między pozycjami budżetu wymagają aneksu? — Odpowiedź: `[ ]`
+- **P-23** Jakie **dokumenty** są wymagane na etapie inkubacji i wniosku (wniosek, biznesplan, studium wykonalności, oświadczenia, zgody)? — Odpowiedź: `[ ]`
+
+### E. Własność intelektualna
+- **P-24** Czy **IP** (kod, dane, znak towarowy, domena) musi być przeniesione do nowej spółki? W jakim trybie (cesja, licencja wyłączna/niewyłączna) i czy są wymagania dotyczące wyłączności? — *dotyczy: 07 §4, 08 §2.* Odpowiedź: `[ ]`
+- **P-25** Czy **kod/dane/znak** wniesione przez osobę fizyczną (wspólnika) mogą stanowić wkład niepieniężny do spółki? Jak to wycenić/dokumentować? — Odpowiedź: `[ ]`
+- **P-26** Kto posiada prawa do **raportów, wyników badań i danych** powstałych w projekcie — beneficjent w całości, czy operator ma prawa/wymóg udostępnienia? — Odpowiedź: `[ ]`
+
+### F. Zgodność z innymi programami i obowiązki
+- **P-27** Czy **równoległe ubieganie się** o wsparcie z **FEPW** (Podkarpacie — bony, usługi rozwojowe, inne koszty) jest dozwolone? Jak wygląda oświadczenie o braku podwójnego finansowania? — *dotyczy: 09 §2–3.* Odpowiedź: `[ ]`
+- **P-28** Jakie **zobowiązania w okresie trwałości** (utrzymanie spółki, zatrudnienia, wskaźników, sprawozdawczość, kontrole)? — Odpowiedź: `[ ]`
+- **P-29** Co się dzieje, jeśli spółka nie powstanie lub projekt nie zostanie ukończony (zwrot grantu, zabezpieczenia, ubezpieczenie)? — Odpowiedź: `[ ]`
+
+## 3. Rejestr wysyłki i odpowiedzi
+| Nr | Skrót pytania | Wysłano (data) | Odpowiedź (data) | Treść / źródło | Wpływ na dokumenty |
+|---|---|---|---|---|---|
+| P-01 | Aplikowanie bez spółki, typ spółki, PKD | `[ ]` | `[ ]` | `[ ]` | 08 §4, 09 §5 |
+| P-02 | Beneficjent = wykonawca; oświadczenia | `[ ]` | `[ ]` | `[ ]` | 08 §4 |
+| P-03 | Osoba fizyczna → spółka w trakcie; koszty przed spółką | `[ ]` | `[ ]` | `[ ]` | 08 §4, 10 §3 |
+| P-04 | Zmiana formy prawnej a aneks | `[ ]` | `[ ]` | `[ ]` | 08 §1 |
+| P-05 | Maks. grant i intensywność (600 tys. + 15%) | `[ ]` | `[ ]` | `[ ]` | 09 §4, 10 §1 |
+| P-06 | Min/maks. wartość projektu (705 882 zł) | `[ ]` | `[ ]` | `[ ]` | 10 §1 |
+| P-07 | Forma wkładu własnego (gotówka/natura) | `[ ]` | `[ ]` | `[ ]` | 10 §3 |
+| P-08 | Wkład = wynagrodzenie kierownika; dokumenty | `[ ]` | `[ ]` | `[ ]` | 10 §3 |
+| P-09 | VAT (brutto/netto, zwolnienie B2B2C) | `[ ]` | `[ ]` | `[ ]` | 10 §5 |
+| P-10 | Transze wypłat / płynność | `[ ]` | `[ ]` | `[ ]` | 10 §4–5 |
+| P-11 | Kierownik UoP — kwalifikowalność, limity | `[ ]` | `[ ]` | `[ ]` | 10 poz. 1 |
+| P-12 | Developer/QA UoP/zlecenie — limity | `[ ]` | `[ ]` | `[ ]` | 10 poz. 2 |
+| P-13 | Prace B+R zlecone — limity, powiązania | `[ ]` | `[ ]` | `[ ]` | 10 poz. 3 |
+| P-14 | Certyfikacja MDR/ISO/IEC/AI Act/audyt NB | `[ ]` | `[ ]` | `[ ]` | 10 poz. 4 |
+| P-15 | Walidacja kliniczna, KE, OC | `[ ]` | `[ ]` | `[ ]` | 10 poz. 5 |
+| P-16 | Prawo, IP, RODO/DPIA, znak towarowy | `[ ]` | `[ ]` | `[ ]` | 10 poz. 7 |
+| P-17 | Hosting, domeny, telefony, chmura | `[ ]` | `[ ]` | `[ ]` | 10 poz. 6 |
+| P-18 | Ryczałt kosztów pośrednich (7%/15%), rezerwa | `[ ]` | `[ ]` | `[ ]` | 10 §1–2 |
+| P-19 | Koszty utrzymania po projekcie (okres trwałości) | `[ ]` | `[ ]` | `[ ]` | 10 §5 |
+| P-20 | Czas trwania 12 mies., okres trwałości | `[ ]` | `[ ]` | `[ ]` | 10 §4 |
+| P-21 | Data kwalifikowalności; koszty przed umową | `[ ]` | `[ ]` | `[ ]` | 08 §1–2, 10 §5 |
+| P-22 | Rozliczenie/transze/kamienie milowe/przesunięcia | `[ ]` | `[ ]` | `[ ]` | 10 §4–5 |
+| P-23 | Dokumenty na etapie inkubacji/wniosku | `[ ]` | `[ ]` | `[ ]` | 08 §4 |
+| P-24 | Przeniesienie IP do spółki (cesja/licencja) | `[ ]` | `[ ]` | `[ ]` | 07 §4, 08 §4 |
+| P-25 | Wkład niepieniężny (kod/dane/znak) | `[ ]` | `[ ]` | `[ ]` | 07 §4, 10 §3 |
+| P-26 | Prawa do raportów, wyników, danych | `[ ]` | `[ ]` | `[ ]` | 07 §4 |
+| P-27 | Równoległe FEPW / brak podwójnego finansowania | `[ ]` | `[ ]` | `[ ]` | 09 §2–3, 08 §2 |
+| P-28 | Zobowiązania w okresie trwałości | `[ ]` | `[ ]` | `[ ]` | 08 §4 |
+| P-29 | Niepowodzenie projektu / zwrot grantu | `[ ]` | `[ ]` | `[ ]` | 08 §1 |
+
+## 4. Szkielet pisma (do uzupełnienia i wysłania)
+```
+Do: [operator / PARP — nazwa, adres e-mail]
+Od: [imię i nazwisko], [telefon], [e-mail]
+Data: [ ]
+Dotyczy: nabór [nazwa naboru] — pytania przed złożeniem wniosku (DentPilot / DP-VTE)
+
+Szanowni Państwo,
+
+prowadzę prace B+R nad projektem DentPilot (oprogramowanie wspierające wstępną kwalifikację stomatologiczną; na obecnym etapie prototyp — bez deklaracji CE/MDR). Planuję ubiegać się o wsparcie w naborze [nazwa] i przed złożeniem wniosku chciałbym potwierdzić kilka kwestii formalnych, finansowych i dotyczących kwalifikowalności kosztów.
+
+Proszę o odpowiedź na piśmie na poniższe pytania (numeracja wg załączonej listy P-01…P-29):
+1. [P-01] …
+2. [P-05] …
+…
+
+Odpowiedzi posłużą wyłącznie do przygotowania wniosku i budżetu. Załączam skrótową charakterystykę projektu [1 str., opcjonalnie].
+
+Z poważaniem,
+[imię i nazwisko], [stanowisko/podpis]
+
+Załączniki: [ ] lista pytań (`11-pytania-do-operatora.md`), [ ] skrót charakterystyki projektu
+```
+
+## 5. Zasady i kolejność wysyłki
+1. Wysyłamy **mailem na adres operatora/naboru** (i/lub przez formularz kontaktowy) — treść z §4; kopia w `docs/` (wersja do wysłania) i wpis w `docs/daily-log.md`.
+2. Odpowiedzi wpisujemy do rejestru (§3): **data, treść, źródło**; pola `[ ]` w `08`/`09`/`10` uzupełniamy dopiero po odpowiedzi (z odsyłaczem do numeru P-xx).
+3. Po odpowiedziach: **decyzja o instrumencie** (`09 §5`) i **wariant budżetu** (`10 §2.1`: R1/R2) — wpis w `daily-log.md`.
+4. Żadnych zobowiązań (umowy, wydatki „pod projekt”) przed pisemnym potwierdzeniem — zasady z `08 §2`.
 
 ---
 
-_Koniec pakietu · wygenerowano: 2027-01-01 15:46_
+_Koniec pakietu · wygenerowano: 2027-01-01 18:01_
