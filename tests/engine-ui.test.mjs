@@ -16,7 +16,7 @@ function forbidden(needle, label) {
 }
 
 // Wersja i shortcode
-must("'0.12'", 'wersja 0.12');
+must("'0.13'", 'wersja 0.13');
 must("add_shortcode( 'dentpilot_analiza_ai'");
 must("id=\"dp-eng-open\"");
 
@@ -67,6 +67,10 @@ must('14px 0 20px', 'odstęp nad/pod przyciskiem „Nagraj ponownie”');
 // v0.8.1: asystent — obiektyw w górnym rogu + kierowanie z pełnego kadru (toothAll/toothCx/toothCy),
 // opinie Google w popupie (iframe ładowany po kliknięciu), dedupe adresów z ukośnikiem
 ['górnym rogu', 'toothAll', 'toothCx', 'toothCy', 'dpGuideMoveMsg', 'dp-eng-gmodal', 'dp-eng-gmap', 'dp-eng-gmodal-close', 'output=embed', '<iframe', 'openGoogle', 'closeGoogle', 'Otwórz w Google Maps', 'dp-eng-gmap-open'].forEach((s) => must(s));
+
+// v0.13 (Etap A): skan twarzy — krok 2 (kamera przednia, bez nagrywania), czysta dpFaceEval, obserwacje w dossier
+['DP-FACE-START', 'DP-FACE-END', 'dpFaceEval', 'dpFaceAgg', 'dpFaceLevel', 'dp-eng-face-start', 'dp-eng-face-skip', 'dp-eng-face-stop', 'dp-eng-face-next', 'dp-eng-face-live', 'dp-eng-face-stage', 'dp-eng-face-result', 'dp-eng-face-mirror', 'Krok 2: Skan twarzy', 'Krok 3: Nagranie', "facingMode: { ideal: 'user' }", "fd.append('face_obs'", 'dp_engine01_face_obs', 'Wstępne obserwacje', 'face: { tasks:', 'observations'].forEach((s) => must(s));
+forbidden("'Krok 2: ' + sc.title", 'v0.13: nagranie jest krokiem 3 (skan twarzy to krok 2)');
 
 // v0.9 (E4.5): rabaty DentPilot — cennik_widelki.discount, filtr checkboxów „co najmniej”, cena po rabacie, dossier/panel
 ['dp_engine01_discounts_from_widelki', 'dp_engine01_price_after_discount', 'dp_engine01_apply_discount_filter', 'discount_pct', 'price_after', 'dp-eng-disc-chips', 'data-sort="price"', '>3% taniej<', '>5% taniej<', '>10% taniej<', 'Rabat DentPilot (co najmniej)', 'z DentPilot −', 'dp-eng-disc-tag', 'partner_discount', 'dp_partner_discount', "fd.append('discount'", 'discount_tier'].filter((s) => s !== 'data-sort="price"').forEach((s) => must(s));

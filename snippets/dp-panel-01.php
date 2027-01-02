@@ -223,6 +223,23 @@ function dp_panel01_render() {
 	}
 	$out .= '</table></div>';
 
+	/* v0.13 (Etap A): wstępne obserwacje ze skanu twarzy (analiza na telefonie; do weryfikacji) */
+	if ( ! empty( $dossier['observations'] ) && is_array( $dossier['observations'] ) ) {
+		$lv_map = array( 'brak' => 'w normie', 'widoczna' => 'widoczna', 'znaczna' => 'znaczna' );
+		$out   .= '<div class="dp-panel-card"><h3>Wstępne obserwacje (do weryfikacji przez lekarza)</h3><table>';
+		foreach ( $dossier['observations'] as $ob ) {
+			if ( ! is_array( $ob ) ) {
+				continue;
+			}
+			$task_lbl = ( 'smile' === ( $ob['task'] ?? '' ) ) ? 'uśmiech' : 'twarz (spokój)';
+			$lv       = (string) ( $ob['level'] ?? '' );
+			$lv_lbl   = isset( $lv_map[ $lv ] ) ? $lv_map[ $lv ] : $lv;
+			$side_lbl = ( 'L' === ( $ob['side'] ?? '' ) ) ? 'strona lewa' : ( ( 'R' === ( $ob['side'] ?? '' ) ) ? 'strona prawa' : '—' );
+			$out     .= '<tr><th>' . esc_html( $task_lbl ) . '</th><td>asymetria: ' . esc_html( $lv_lbl ) . ' (' . esc_html( (string) ( $ob['asym'] ?? '—' ) ) . ', ' . esc_html( $side_lbl ) . ') — wstępna obserwacja z analizy na telefonie (Edge), do weryfikacji przez lekarza</td></tr>';
+		}
+		$out .= '</table></div>';
+	}
+
 	/* Nagranie (lekarz sam zatrzymuje w dowolnym miejscu) */
 	$out .= '<div class="dp-panel-card"><h3>Nagranie pacjenta</h3>';
 	if ( ! empty( $media['file'] ) ) {

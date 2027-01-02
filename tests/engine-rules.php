@@ -70,7 +70,7 @@ function ok( $cond, $label ) {
 }
 
 /* 0. Sanity: wersja */
-ok( '0.12' === DP_ENGINE01_VERSION, 'wersja 0.12' );
+ok( '0.13' === DP_ENGINE01_VERSION, 'wersja 0.13' );
 
 /* 1. Red flagi */
 $rf = dp_engine01_evaluate(
@@ -354,6 +354,19 @@ $res = dp_engine01_apply_discount_filter( $disc_rows, 0 );
 ok( 4 === count( $res['rows'] ) && false === $res['applied'], 'discount_filter 0: bez filtra' );
 $res = dp_engine01_apply_discount_filter( array( $disc_rows[0], $disc_rows[1] ), 5 );
 ok( 2 === count( $res['rows'] ) && false === $res['applied'] && false !== strpos( $res['notice'], 'Brak gabinetów z rabatem co najmniej 5%' ), 'discount_filter: brak trafień => wszystkie + komunikat' );
+
+/* 12. v0.13 (Etap A): sanityzacja obserwacji skanu twarzy (dp_engine01_face_obs) */
+$fo = dp_engine01_face_obs( array(
+	array( 'task' => 'neutral', 'asym' => 0.0734, 'side' => 'r', 'level' => 'widoczna', 'n' => 8 ),
+	array( 'task' => 'smile', 'asym' => 0.2, 'side' => 'L', 'level' => 'znaczna', 'n' => 6 ),
+	array( 'task' => 'xss', 'asym' => 0.1, 'side' => 'R', 'level' => 'brak', 'n' => 1 ),
+	array( 'task' => 'neutral', 'asym' => 5, 'side' => 'X', 'level' => 'hack', 'n' => 500 ),
+) );
+ok( 3 === count( $fo ), 'face_obs: nieznane zadanie odrzucone (3 z 4)' );
+ok( 'neutral' === $fo[0]['task'] && 0.073 === $fo[0]['asym'] && 'R' === $fo[0]['side'] && 'widoczna' === $fo[0]['level'] && 8 === $fo[0]['n'], 'face_obs: poprawna obserwacja (asym 0.073, strona R)' );
+ok( 'smile' === $fo[1]['task'] && 0.2 === $fo[1]['asym'] && 'L' === $fo[1]['side'] && 'znaczna' === $fo[1]['level'], 'face_obs: uśmiech' );
+ok( null === $fo[2]['asym'] && '' === $fo[2]['side'] && 'brak' === $fo[2]['level'] && 99 === $fo[2]['n'], 'face_obs: wartości poza zakresem klamrowane' );
+ok( array() === dp_engine01_face_obs( 'nie-tablica' ), 'face_obs: nie-tablica => pusta lista' );
 
 echo 'Testy DP-ENGINE-01 (reguly PHP): pass=' . $pass . ' fail=' . $fail . "\n";
 exit( $fail > 0 ? 1 : 0 );
