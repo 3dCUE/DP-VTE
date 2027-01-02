@@ -71,6 +71,12 @@
 - **zapis:** `face_obs` → `dp_engine01_face_obs()` (sanityzacja) → `dossier.observations`; panel gabinetu i raport HTML: sekcja **„Wstępne obserwacje (do weryfikacji przez lekarza)”**;
 - progi heurystyczne — `[do kalibracji na nagraniach demo]`; to wstępna obserwacja, nie diagnoza.
 
+**Aktualizacja v0.13.1 (2027-01-01 — wdrożone w repo, do wgrania):** diagnostyka i odporność skanu twarzy:
+- gdy brak modelu na serwerze (`fg.state = 'off'`): czytelny komunikat „Skan twarzy jest niedostępny (brak modelu analizy twarzy na serwerze)…” (dotąd skan był po cichu pomijany i kamera zamykała się natychmiast);
+- oczekiwanie na doładowanie modelu do 12 s (`face.wait0`) — limit zadania (8 s) liczony dopiero od gotowości modelu, podpowiedź „Przygotowuję analizę twarzy…”;
+- `getUserMedia` z fallbackiem: `{facingMode:{ideal:'user'},1280×720}` → `{video:true}`; `live.play()` po `srcObject`; w komunikacie błędu kamery nazwa wyjątku (`[NotAllowedError]` itd.);
+- **wymóg wdrożeniowy:** pliki `models/faceguide/1/` (`.htaccess`, `face_landmarker.task`, `vision_bundle.mjs`, `wasm/vision_wasm_internal.js`, `wasm/vision_wasm_internal.wasm`) muszą być wgrane na hosting do `wp-content/uploads/dp-models/faceguide/1/` — na live były **404**, więc skan twarzy i asystent kadru (v0.8) nie mają modelu.
+
 **Aktualizacja v0.9 (E4.5, 2026-12-29 — wdrożone w repo, do wgrania):** program partnerski — szczegóły w `docs/partner-program.md`:
 - `DP-FORM-01` — przy każdym zabiegu select „Rabat DentPilot” (bez / 3% / 5% / 10%); `DP-SEC-01` zapisuje `discount` w `cennik_widelki` (0/3/5/10); `DP-ADMIN-CLAIMS` — kolumna „Program partnerski” z przełącznikiem `dp_partner` (admin);
 - `DP-ENGINE-01`: rabaty tylko dla gabinetów partnerskich (`discount_pct` per usługa pacjenta, fallback `dp_cashback_pct`), cena po rabacie, **checkboxy „3% / 5% / 10% taniej” (co najmniej)** w wynikach zamiast chipa „Najtaniej”, karty z badge `-X%` i „z rabatem DentPilot: X zł”, komunikat o liczbie gabinetów z rabatem, filtr w `dp_engine01_triage` (`discount`);
