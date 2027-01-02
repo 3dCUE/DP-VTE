@@ -82,6 +82,11 @@
 - powód: na live pliki wgrano do `.../dp-models/faceguide/` (bez `1/`) → model się nie wczytywał, skan „migał i znikał”, a ponowna próba od razu pokazywała brak modelu;
 - docelowo można przywrócić wersjonowany katalog `faceguide/1/` — kod obsłuży obie ścieżki.
 
+**Aktualizacja v0.13.3 (2027-01-01 — wdrożone w repo, do wgrania):** prowadzenie „za rękę” (uniwersalne — także dla seniorów):
+- skan twarzy: **głos lektora** (`sayVoice`: intro, komunikaty kadrowania, „Teraz uśmiechnij się i pokaż zęby”, podsumowanie), **zielona elipsa** (`#dp-eng-face-oval`) + kadrowanie w `dpFaceEval` (`frame {cx,cy,w,h,fit,move}` — `closer/farther/left/right/up/down`; próbki tylko przy `fit=true`), **widoczne kroki** (`#dp-eng-face-steps`);
+- **głos w wywiadzie i powitaniu**; **przełącznik głosu** w pasku (`#dp-eng-voice`, `state.voiceOff` — wycisza całe badanie; `speak()` zachowuje callbacki, więc nagrywanie startuje też przy wyciszeniu);
+- kierunki kadrowania liczone pod lustrzany podgląd przedniej kamery (lewo/prawo).
+
 **Aktualizacja v0.9 (E4.5, 2026-12-29 — wdrożone w repo, do wgrania):** program partnerski — szczegóły w `docs/partner-program.md`:
 - `DP-FORM-01` — przy każdym zabiegu select „Rabat DentPilot” (bez / 3% / 5% / 10%); `DP-SEC-01` zapisuje `discount` w `cennik_widelki` (0/3/5/10); `DP-ADMIN-CLAIMS` — kolumna „Program partnerski” z przełącznikiem `dp_partner` (admin);
 - `DP-ENGINE-01`: rabaty tylko dla gabinetów partnerskich (`discount_pct` per usługa pacjenta, fallback `dp_cashback_pct`), cena po rabacie, **checkboxy „3% / 5% / 10% taniej” (co najmniej)** w wynikach zamiast chipa „Najtaniej”, karty z badge `-X%` i „z rabatem DentPilot: X zł”, komunikat o liczbie gabinetów z rabatem, filtr w `dp_engine01_triage` (`discount`);
