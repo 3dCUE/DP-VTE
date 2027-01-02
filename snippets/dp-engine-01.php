@@ -32,7 +32,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 if ( ! defined( 'DP_ENGINE01_VERSION' ) ) {
-	define( 'DP_ENGINE01_VERSION', '0.13.1' );
+	define( 'DP_ENGINE01_VERSION', '0.13.2' );
 }
 
 /* -------------------------------------------------------------------------
@@ -2272,7 +2272,13 @@ function dp_engine01_render() {
 	$nonce = wp_create_nonce( 'dp_engine01_triage' );
 	$ajax  = admin_url( 'admin-ajax.php' );
 	/* v0.8 (E3-G): self-hostowane pliki asystenta kadru (MediaPipe Tasks Vision + Face Landmarker) */
-	$fg_base = trailingslashit( (string) apply_filters( 'dp_engine01_faceguide_base', content_url( '/uploads/dp-models/faceguide/1/' ) ) );
+	/* v0.13.2: wykrywanie katalogu modelu — preferuj .../faceguide/1/ (wersjonowany), a gdy go nie ma: .../faceguide/ */
+	$fg_rel  = '/uploads/dp-models/faceguide/1/';
+	$fg_root = defined( 'WP_CONTENT_DIR' ) ? WP_CONTENT_DIR : ( ABSPATH . 'wp-content' );
+	if ( ! file_exists( $fg_root . $fg_rel . 'vision_bundle.mjs' ) && file_exists( $fg_root . '/uploads/dp-models/faceguide/vision_bundle.mjs' ) ) {
+		$fg_rel = '/uploads/dp-models/faceguide/';
+	}
+	$fg_base = trailingslashit( (string) apply_filters( 'dp_engine01_faceguide_base', content_url( $fg_rel ) ) );
 	$chip_sym = array(
 		'bol_zeba'        => 'Ból zęba',
 		'kanalowe_ropien' => 'Kanałowe / ropień',
