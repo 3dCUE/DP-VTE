@@ -64,6 +64,13 @@
 - **dedupe v3.1:** normalizacja ukośnika w adresie („16A./A” == „16A /A” == „16A/A”) — łapie duplikat AGADENT Zawiszy 16A/A;
 - **Opinie Google w popupie:** modal z `iframe` (mapa ładowana dopiero po kliknięciu) + „Otwórz w Google Maps (nowa karta)”; zamykanie przyciskiem, tłem i `Esc`; strona pod modalem zostaje (nie tracimy pacjenta).
 
+**Aktualizacja v0.13 (Etap A, 2027-01-01 — wdrożone w repo, do wgrania):** skan twarzy — kamera przednia, bez nagrywania; do serwera trafiają tylko liczby (obserwacje):
+- **nowy krok 2 „Skan twarzy”** (po wywiadzie, przed nagraniem ust): kamera przednia (selfie, podgląd lustrzany), 3–5 s na zadanie, **bez zapisu obrazu i bez wysyłki wideo**; kroki: 0 powitanie, 1 wywiad, **2 skan twarzy**, 3 nagranie (tylna + lampa), 4 wyniki, 5 zgody;
+- **czysta funkcja `dpFaceEval(landmarks, {task})`** (`/* DP-FACE-START/END */`, testy `tests/engine-face.test.mjs`): QC frontalności (yaw/roll/pitch z 33/263/1/152), asymetria par konturu policzków/żuchwy (234/454, 93/323, 132/361, 58/288, 172/397, 136/365, 150/379, 149/378, 176/400, 148/377) względem linii pośrodkowej; `asym` = średnia dwóch największych ratios; progi: `brak` < 0,05, `widoczna` ≥ 0,05, `znaczna` ≥ 0,12; strona pacjenta (lewa strona obrazu = prawa pacjenta); zadanie `smile` — symetria kącików ust (61/291); `dpFaceAgg()` — mediana próbek + strona większościowa;
+- **konfiguracja per scenariusz** (`SCENARIOS.face.tasks`): `neutral` dla wszystkich; `neutral + smile` dla `brak_zeba`, `proteza`, `zgryz`, `estetyka` (→ `docs/engine-scenarios.md`);
+- **zapis:** `face_obs` → `dp_engine01_face_obs()` (sanityzacja) → `dossier.observations`; panel gabinetu i raport HTML: sekcja **„Wstępne obserwacje (do weryfikacji przez lekarza)”**;
+- progi heurystyczne — `[do kalibracji na nagraniach demo]`; to wstępna obserwacja, nie diagnoza.
+
 **Aktualizacja v0.9 (E4.5, 2026-12-29 — wdrożone w repo, do wgrania):** program partnerski — szczegóły w `docs/partner-program.md`:
 - `DP-FORM-01` — przy każdym zabiegu select „Rabat DentPilot” (bez / 3% / 5% / 10%); `DP-SEC-01` zapisuje `discount` w `cennik_widelki` (0/3/5/10); `DP-ADMIN-CLAIMS` — kolumna „Program partnerski” z przełącznikiem `dp_partner` (admin);
 - `DP-ENGINE-01`: rabaty tylko dla gabinetów partnerskich (`discount_pct` per usługa pacjenta, fallback `dp_cashback_pct`), cena po rabacie, **checkboxy „3% / 5% / 10% taniej” (co najmniej)** w wynikach zamiast chipa „Najtaniej”, karty z badge `-X%` i „z rabatem DentPilot: X zł”, komunikat o liczbie gabinetów z rabatem, filtr w `dp_engine01_triage` (`discount`);

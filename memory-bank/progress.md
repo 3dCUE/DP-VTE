@@ -2,6 +2,13 @@
 
 > Odtworzone 2027-01-01 z `docs/daily-log.md` i historii git. Najnowsze na górze.
 
+## 2027-01-01 — v0.13 (Etap A): skan twarzy (kamera przednia)
+- [x] krok 2 „Skan twarzy” (kamera przednia, bez nagrywania; kroki przemapowane 0–5)
+- [x] `dpFaceEval`/`dpFaceAgg`/`dpFaceLevel` (`DP-FACE-START/END`) + `SCENARIOS.face.tasks`
+- [x] `face_obs` → `dossier.observations`; panel + raport: „Wstępne obserwacje (do weryfikacji)”
+- [x] testy: `tests/engine-face.test.mjs`, `engine-rules.php` (sekcja 12), `engine-ui.test.mjs` (v0.13); JScript: pass=18 fail=0
+- [ ] do wgrania: `DP-ENGINE-01` v0.13 (WPCode + purge) + test telefonu
+
 ## 2027-01-01 — Tor 1 (c.d.): pakiet PARP 0.1.1 + memory-bank
 - [x] `docs/parp/11-pytania-do-operatora.md` — 29 pytań (A–F), rejestr odpowiedzi, szkielet pisma
 - [x] `10-budzet-wstepny.md` v0.1.1 — ryczałt 7% (659 702,80 + 46 179,20 = 705 882,00); wariant R2; bez „rezerwy”

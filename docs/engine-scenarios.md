@@ -92,3 +92,20 @@ Kolejka mowy (`speechQ`) sprawia, że podpowiedź **nie przerywa** polecenia sce
 ## Walidacja po nagraniu
 
 Zaliczone, gdy: **czas ≥ `min`** scenariusza, **jakość techniczna** (≥ połowa próbek QC OK), **obie odpowiedzi samooceny** zaznaczone, **fazy** (czas ≥ 0,9 × `min`). W przeciwnym razie: lista braków + „Nagraj ponownie wg wskazówek”; można też świadomie zaznaczyć „Akceptuję ostrzeżenia walidacji”. Dodatkowo pokazywane są procenty z podpowiedzi na żywo (światło / rozmycie / kadr).
+
+## Skan twarzy — Etap A (kamera przednia, v0.13)
+
+> Krok 2 (po wywiadzie, przed nagraniem ust): **kamera przednia**, **bez nagrywania i bez wysyłki obrazu** — do serwera trafiają tylko liczby (`face_obs` → `dossier.observations`). Zadania: `neutral` — twarz w spokoju (asymetria lewa/prawa policzków i żuchwy), `smile` — uśmiech (symetria kącików ust 61/291). Konfiguracja: `SCENARIOS.<id>.face.tasks` w `snippets/dp-engine-01.php`.
+
+| Scenariusz | Zadania skanu twarzy | Po co |
+|---|---|---|
+| `bol_zeba` | `neutral` | asymetria policzków/żuchwy (możliwy obrzęk) |
+| `kanalowe_ropien` | `neutral` | asymetria — kluczowa (ropień/obrzęk) |
+| `dziasla` | `neutral` | kontrola ogólna |
+| `ogolny` | `neutral` | kontrola ogólna |
+| `brak_zeba` | `neutral`, `smile` | symetria uśmiechu |
+| `proteza` | `neutral`, `smile` | symetria uśmiechu |
+| `zgryz` | `neutral`, `smile` | linia pośrodkowa uśmiechu |
+| `estetyka` | `neutral`, `smile` | symetria uśmiechu (kolor szkliwa — później) |
+
+Progi (heurystyczne, `[do kalibracji na nagraniach demo]`): `brak` < 0,05 · `widoczna` ≥ 0,05 · `znaczna` ≥ 0,12. Skan można pominąć przyciskiem „Pomiń skan — przejdź do nagrania ust”.

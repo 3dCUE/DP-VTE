@@ -3,6 +3,7 @@
 > Stan na **2027-01-01**. Ten plik odtworzono po nieobecności katalogu `memory-bank/` w repo.
 
 ## Co teraz (ostatni krok)
+- **Silnik — Etap A (v0.13, 2027-01-01):** skan twarzy (kamera przednia, bez nagrywania) — `dpFaceEval`/`dpFaceAgg` (`DP-FACE-START/END`), `face_obs` → `dossier.observations`, panel/raport „Wstępne obserwacje”; kroki 0–5 (2 = skan twarzy, 3 = nagranie); testy: `engine-face.test.mjs`, `engine-rules.php` §12, `engine-ui.test.mjs`; **do wgrania w WPCode**.
 - **Tor 1 — pakiet dokumentacji MDR/PARP** w `docs/parp/` w wersji **0.1.1** (SZKICE do weryfikacji prawnika i konsultanta MDR):
   - **`11-pytania-do-operatora.md`** (nowy, v0.1): 29 pytań (P-01…P-29, grupy A–F), rejestr wysyłki/odpowiedzi, szkielet pisma do operatora.
   - **`10-budzet-wstepny.md`** (v0.1.1): budżet pod **ryczałt 7% kosztów bezpośrednich**: bezpośrednie 659 702,80 + ryczałt 46 179,20 = 705 882,00 (grant 600 000 + wkład 105 882); **R1** (rekomendowany) / **R2** (638 000 + 44 660 = 682 660 → grant 580 261 / wkład 102 399); „rezerwa” usunięta.
@@ -18,7 +19,7 @@
 - `[ ]` wgrania w WPCode po stronie użytkownika — patrz `progress.md` („Do zrobienia / do wgrania”).
 
 ## Wersje produktu w repo (orientacyjnie)
-`DP-ENGINE-01` v0.12 · `DP-WIZ-01` v1.4 · `DP-LIST-01` v7.12 · `DP-CLINIC-01` v1.1 · `DP-BOOK-01` v1.0 · `DP-PWA-01` v1.1 · `DP-SEC-04` v2 · `DP-STATUS-01` i `DP-PANEL-01` (do wgrania).
+`DP-ENGINE-01` v0.13 · `DP-WIZ-01` v1.4 · `DP-LIST-01` v7.12 · `DP-CLINIC-01` v1.1 · `DP-BOOK-01` v1.0 · `DP-PWA-01` v1.1 · `DP-SEC-04` v2 · `DP-STATUS-01` i `DP-PANEL-01` (do wgrania).
 
 ## Najbliższe kroki
 1. Odpowiedzi operatora → uzupełnić `[ ]` w `08`/`09`/`10` (z odsyłaczami P-xx); wybrać wariant budżetu (R1/R2).
