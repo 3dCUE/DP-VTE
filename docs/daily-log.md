@@ -23,6 +23,13 @@
 - **Wersja 0.2** pakietu zarezerwowana na uwagi prawnika/konsultanta MDR (`README §5`) — `[do uzupełnienia]`.
 - **Następny krok:** wysłać pytania z `11` do operatora/PARP → odpowiedzi wpisać do rejestru (`11 §3`) → wybrać wariant budżetu (R1/R2) i uzupełnić `[instrument]` oraz `[ ]` w `08`/`09`/`10`; uwagi prawnika → wersja 0.2.
 
+## 2027-01-01 — v0.13.2: skan twarzy — auto-wykrywanie katalogu modelu (pliki są w `faceguide/`, kod szukał `faceguide/1/`)
+- **Przyczyna „skan mignął i zniknął, potem nie da się ponownie włączyć” (live):** pliki modelu są na hostingu, ale w **`wp-content/uploads/dp-models/faceguide/`** (bez podkatalogu `1/`): `face_landmarker.task` (3,6 MB), `vision_bundle.mjs` (135 KB), `wasm/` — wszystkie zwracają 200. Silnik szukał `.../faceguide/1/` → import kończył się błędem → `fg.state='off'` → `faceFinish(true)` (mignięcie kamery); przy kolejnej próbie `faceStart` widzi `off` i od razu pokazuje komunikat o braku modelu („nie da się ponownie włączyć”).
+- **Kod v0.13.2 (`DP-ENGINE-01`):** w `dp_engine01_render()` **auto-wykrywanie katalogu modelu**: `$fg_rel = '/uploads/dp-models/faceguide/1/'`, a gdy tam nie ma `vision_bundle.mjs`, ale jest w `/uploads/dp-models/faceguide/` → używa `.../faceguide/` (`file_exists` na `WP_CONTENT_DIR`; filtr `dp_engine01_faceguide_base` nadal działa).
+- **Testy:** `engine-ui.test.mjs` — wersja `0.13.2` + must auto-wykrywania (`$fg_rel`, `file_exists( $fg_root`, `WP_CONTENT_DIR`); `engine-rules.php` — wersja `0.13.2`.
+- **Do wgrania:** `DP-ENGINE-01` v0.13.2 w WPCode + purge → test telefonu: krok 2 → „Rozpocznij skan twarzy”.
+- **Uwaga:** docelowa struktura `faceguide/1/` (wersjonowanie modeli) może zostać przywrócona później przez przeniesienie plików do podkatalogu `1/` — kod obsłuży obie ścieżki.
+
 ## 2027-01-01 — v0.13.1: skan twarzy — diagnoza „kamera się nie uruchamia” + odporność
 - **Przyczyna (live):** strona ma v0.13, ale **pliki modelu twarzy na hostingu zwracają 404** (`/wp-content/uploads/dp-models/faceguide/1/vision_bundle.mjs` i `face_landmarker.task`) → `loadFaceGuide()` kończy się `fg.state='off'` → pierwszy `faceTick` natychmiast woła `faceFinish(true)` (kamera zamyka się, skan „pominięty”, komunikat mylący). Ten sam brak dotyczy **asystenta kadru z v0.8** (też korzysta z `fg`).
 - **Do zrobienia po Twojej stronie (hosting):** wgraj **zawartość `models/faceguide/1/`** do `wp-content/uploads/dp-models/faceguide/1/` — 5 plików: `.htaccess`, `face_landmarker.task`, `vision_bundle.mjs`, `wasm/vision_wasm_internal.js`, `wasm/vision_wasm_internal.wasm` (pliki są lokalnie w repo, gitignored; odtwarzalne `tools/fetch-faceguide.ps1`). Po wgraniu: `.../vision_bundle.mjs` musi zwracać 200 (nie 404), `.htaccess` ustawia MIME dla `.mjs`/`.wasm` + cache 30 dni.

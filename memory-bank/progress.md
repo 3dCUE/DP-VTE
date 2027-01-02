@@ -7,7 +7,7 @@
 - [x] `dpFaceEval`/`dpFaceAgg`/`dpFaceLevel` (`DP-FACE-START/END`) + `SCENARIOS.face.tasks`
 - [x] `face_obs` → `dossier.observations`; panel + raport: „Wstępne obserwacje (do weryfikacji)”
 - [x] testy: `tests/engine-face.test.mjs`, `engine-rules.php` (sekcja 12), `engine-ui.test.mjs` (v0.13); JScript: pass=18 fail=0
-- [ ] do wgrania: `DP-ENGINE-01` v0.13.1 (WPCode + purge) + **pliki `models/faceguide/1/*` → `wp-content/uploads/dp-models/faceguide/1/`** (na live 404 — bez nich skan twarzy i asystent kadru nie działają) + test telefonu
+- [ ] do wgrania: `DP-ENGINE-01` v0.13.2 (WPCode + purge) — pliki modelu są już na hostingu w `wp-content/uploads/dp-models/faceguide/` (v0.13.2 auto-wykrywa `faceguide/1/` albo `faceguide/`) + test telefonu
 
 ## 2027-01-01 — Tor 1 (c.d.): pakiet PARP 0.1.1 + memory-bank
 - [x] `docs/parp/11-pytania-do-operatora.md` — 29 pytań (A–F), rejestr odpowiedzi, szkielet pisma
