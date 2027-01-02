@@ -16,7 +16,7 @@ function forbidden(needle, label) {
 }
 
 // Wersja i shortcode
-must("'0.13'", 'wersja 0.13');
+must("'0.13.1'", 'wersja 0.13.1');
 must("add_shortcode( 'dentpilot_analiza_ai'");
 must("id=\"dp-eng-open\"");
 
@@ -71,6 +71,8 @@ must('14px 0 20px', 'odstęp nad/pod przyciskiem „Nagraj ponownie”');
 // v0.13 (Etap A): skan twarzy — krok 2 (kamera przednia, bez nagrywania), czysta dpFaceEval, obserwacje w dossier
 ['DP-FACE-START', 'DP-FACE-END', 'dpFaceEval', 'dpFaceAgg', 'dpFaceLevel', 'dp-eng-face-start', 'dp-eng-face-skip', 'dp-eng-face-stop', 'dp-eng-face-next', 'dp-eng-face-live', 'dp-eng-face-stage', 'dp-eng-face-result', 'dp-eng-face-mirror', 'Krok 2: Skan twarzy', 'Krok 3: Nagranie', "facingMode: { ideal: 'user' }", "fd.append('face_obs'", 'dp_engine01_face_obs', 'Wstępne obserwacje', 'face: { tasks:', 'observations'].forEach((s) => must(s));
 forbidden("'Krok 2: ' + sc.title", 'v0.13: nagranie jest krokiem 3 (skan twarzy to krok 2)');
+// v0.13.1: czytelne komunikaty (brak modelu twarzy na serwerze / błąd kamery z nazwą wyjątku) + fallback getUserMedia
+['brak modelu analizy twarzy na serwerze', 'Nie udało się uruchomić przedniej kamery', 'var cu2 = { video: true, audio: false };', 'live.play()'].forEach((s) => must(s));
 
 // v0.9 (E4.5): rabaty DentPilot — cennik_widelki.discount, filtr checkboxów „co najmniej”, cena po rabacie, dossier/panel
 ['dp_engine01_discounts_from_widelki', 'dp_engine01_price_after_discount', 'dp_engine01_apply_discount_filter', 'discount_pct', 'price_after', 'dp-eng-disc-chips', 'data-sort="price"', '>3% taniej<', '>5% taniej<', '>10% taniej<', 'Rabat DentPilot (co najmniej)', 'z DentPilot −', 'dp-eng-disc-tag', 'partner_discount', 'dp_partner_discount', "fd.append('discount'", 'discount_tier'].filter((s) => s !== 'data-sort="price"').forEach((s) => must(s));

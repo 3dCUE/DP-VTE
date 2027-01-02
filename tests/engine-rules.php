@@ -70,7 +70,7 @@ function ok( $cond, $label ) {
 }
 
 /* 0. Sanity: wersja */
-ok( '0.13' === DP_ENGINE01_VERSION, 'wersja 0.13' );
+ok( '0.13.1' === DP_ENGINE01_VERSION, 'wersja 0.13.1' );
 
 /* 1. Red flagi */
 $rf = dp_engine01_evaluate(

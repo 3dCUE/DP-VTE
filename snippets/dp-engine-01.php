@@ -32,7 +32,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 if ( ! defined( 'DP_ENGINE01_VERSION' ) ) {
-	define( 'DP_ENGINE01_VERSION', '0.13' );
+	define( 'DP_ENGINE01_VERSION', '0.13.1' );
 }
 
 /* -------------------------------------------------------------------------
@@ -3310,7 +3310,7 @@ function dp_engine01_render() {
 				rec.timers.push(setTimeout(function () { preRoll(t0); }, 420));
 			}
 			/* v0.13 (Etap A): skan twarzy — kamera przednia, bez nagrywania; do serwera trafiają tylko obserwacje (liczby) */
-			var face = { stream: null, running: false, tasks: [], idx: 0, samples: [], timers: [], lastRun: 0, lastVideoTime: -1, t0: 0 };
+			var face = { stream: null, running: false, tasks: [], idx: 0, samples: [], timers: [], lastRun: 0, lastVideoTime: -1, t0: 0, wait0: 0 };
 			function faceTasks() {
 				var sc = state.scenario || SCENARIOS.ogolny;
 				return (sc.face && sc.face.tasks && sc.face.tasks.length) ? sc.face.tasks.slice() : ['neutral'];
@@ -3335,6 +3335,7 @@ function dp_engine01_render() {
 				face.idx = 0;
 				face.lastRun = 0;
 				face.lastVideoTime = -1;
+				face.wait0 = 0;
 				face.timers.forEach(function (t) { clearTimeout(t); });
 				face.timers = [];
 				faceStopStream();
@@ -3355,7 +3356,11 @@ function dp_engine01_render() {
 				var box = document.getElementById('dp-eng-face-result');
 				if (box) {
 					if (!state.faceObs.length) {
-						box.textContent = skipped ? 'Skan twarzy pominięty — przechodzimy do nagrania ust.' : 'Skan twarzy nie zwrócił obserwacji (brak wyraźnej twarzy w kadrze).';
+						if (fg.state === 'off') {
+							box.textContent = 'Skan twarzy jest niedostępny (brak modelu analizy twarzy na serwerze) — pomijamy skan i przechodzimy do nagrania ust.';
+						} else {
+							box.textContent = skipped ? 'Skan twarzy pominięty — przechodzimy do nagrania ust.' : 'Skan twarzy nie zwrócił obserwacji (brak wyraźnej twarzy w kadrze).';
+						}
 					} else {
 						box.textContent = 'Skan twarzy: ' + state.faceObs.map(function (o) {
 							var tl = (o.task === 'smile') ? 'uśmiech' : 'twarz';
@@ -3387,6 +3392,16 @@ function dp_engine01_render() {
 				var live = document.getElementById('dp-eng-face-live');
 				var task = face.tasks[face.idx] || 'neutral';
 				if (fg.state === 'off') { faceFinish(true); return; }
+				if (fg.state !== 'ready') {
+					/* v0.13.1: model jeszcze się ładuje — nie licz limitu zadania (max 12 s oczekiwania) */
+					if (!face.wait0) { face.wait0 = now; }
+					if (now - face.wait0 > 12000) { faceFinish(true); return; }
+					face.t0 = now;
+					faceCue('Przygotowuję analizę twarzy…');
+					face.timers.push(setTimeout(faceTick, 250));
+					return;
+				}
+				face.wait0 = 0;
 				if (fg.state === 'ready' && fg.landmarker && live && live.videoWidth && (now - face.lastRun >= 350)) {
 					face.lastRun = now;
 					var lms = null;
@@ -3421,25 +3436,36 @@ function dp_engine01_render() {
 				face.samples = [];
 				face.lastRun = 0;
 				face.lastVideoTime = -1;
+				face.wait0 = 0;
 				state.faceObs = [];
 				if (box) { box.textContent = ''; }
 				loadFaceGuide();
-				navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'user' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }).then(function (stream) {
+				if (fg.state === 'off') {
+					if (box) { box.textContent = 'Skan twarzy jest niedostępny (brak modelu analizy twarzy na serwerze) — pomijamy skan i przechodzimy do nagrania ust.'; }
+					return;
+				}
+				var cu1 = { video: { facingMode: { ideal: 'user' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false };
+				var cu2 = { video: true, audio: false };
+				navigator.mediaDevices.getUserMedia(cu1).catch(function () { return navigator.mediaDevices.getUserMedia(cu2); }).then(function (stream) {
 					face.stream = stream;
-					var live = document.getElementById('dp-eng-face-live');
-					if (live) { live.srcObject = stream; }
 					var st = document.getElementById('dp-eng-face-stage');
 					if (st) { st.hidden = false; }
+					var live = document.getElementById('dp-eng-face-live');
+					if (live) {
+						live.srcObject = stream;
+						try { var pl = live.play(); if (pl && pl.catch) { pl.catch(function () {}); } } catch (e) {}
+					}
 					var ac = document.getElementById('dp-eng-face-actions');
 					if (ac) { ac.hidden = true; }
 					face.running = true;
 					face.t0 = Date.now();
 					faceCue('Patrz prosto w kamerę…');
 					faceTick();
-				}).catch(function () {
+				}).catch(function (err) {
 					state.faceObs = [];
-					if (box) { box.textContent = 'Brak dostępu do przedniej kamery — pomijamy skan twarzy.'; }
 					faceFinish(true);
+					var en = (err && err.name) ? (' [' + err.name + ']') : '';
+					if (box) { box.textContent = 'Nie udało się uruchomić przedniej kamery' + en + ' — pomijamy skan twarzy.'; }
 				});
 			}
 			function vibrate(pattern) {
