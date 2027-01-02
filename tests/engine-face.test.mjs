@@ -106,4 +106,27 @@ assert.equal(dpFaceLevel(0.119), 'widoczna');
 assert.equal(dpFaceLevel(0.12), 'znaczna');
 assert.equal(dpFaceLevel(null), '');
 
+// 8. v0.13.3: kadrowanie (elipsa) — bbox 478 pkt → frame.fit / frame.move
+function moveMesh(fn) {
+  const lm = mesh();
+  for (let i = 0; i < lm.length; i++) { const p = fn(lm[i].x, lm[i].y); lm[i] = { x: p.x, y: p.y, z: 0 }; }
+  return lm;
+}
+let fr = dpFaceEval(mesh(), { task: 'neutral' });
+assert.equal(fr.frame.fit, true);
+assert.equal(fr.frame.move, '');
+fr = dpFaceEval(moveMesh((x, y) => ({ x: 0.5 + (x - 0.5) * 0.5, y: 0.5 + (y - 0.5) * 0.5 })), { task: 'neutral' });
+assert.equal(fr.frame.move, 'closer');
+assert.ok(fr.msg.indexOf('Przybliż telefon') > -1);
+fr = dpFaceEval(moveMesh((x, y) => ({ x: x - 0.15, y: y })), { task: 'neutral' });
+assert.equal(fr.frame.move, 'left');
+assert.ok(fr.msg.indexOf('w lewo') > -1);
+fr = dpFaceEval(moveMesh((x, y) => ({ x: x + 0.15, y: y })), { task: 'neutral' });
+assert.equal(fr.frame.move, 'right');
+fr = dpFaceEval(moveMesh((x, y) => ({ x: x, y: y - 0.30 })), { task: 'neutral' });
+assert.equal(fr.frame.move, 'up');
+assert.ok(fr.msg.indexOf('Podnieś telefon') > -1);
+fr = dpFaceEval(moveMesh((x, y) => ({ x: x, y: y + 0.30 })), { task: 'neutral' });
+assert.equal(fr.frame.move, 'down');
+
 console.log('Testy v0.13 (skan twarzy: dpFaceEval/dpFaceAgg/dpFaceLevel) przeszły pomyślnie.');

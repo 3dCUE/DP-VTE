@@ -32,7 +32,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 if ( ! defined( 'DP_ENGINE01_VERSION' ) ) {
-	define( 'DP_ENGINE01_VERSION', '0.13.2' );
+	define( 'DP_ENGINE01_VERSION', '0.13.3' );
 }
 
 /* -------------------------------------------------------------------------
@@ -2309,7 +2309,10 @@ function dp_engine01_render() {
 <div class="dp-eng" id="dp-eng" hidden data-ajax="<?php echo esc_url( $ajax ); ?>" data-nonce="<?php echo esc_attr( $nonce ); ?>" data-faceguide="<?php echo esc_url( $fg_base ); ?>">
 	<div class="dp-eng-bar">
 		<strong>Wstępna kwalifikacja stomatologiczna</strong>
-		<button type="button" class="dp-eng-x" id="dp-eng-close" aria-label="Zamknij badanie">✕</button>
+		<span class="dp-eng-bar-btns">
+			<button type="button" class="dp-eng-x" id="dp-eng-voice" aria-pressed="true" aria-label="Głos lektora włączony — wyłącz" title="Wyłącz głos lektora">🔊</button>
+			<button type="button" class="dp-eng-x" id="dp-eng-close" aria-label="Zamknij badanie">✕</button>
+		</span>
 	</div>
 	<div class="dp-eng-body">
 
@@ -2320,6 +2323,7 @@ function dp_engine01_render() {
 				<li>Najpierw krótki wywiad, potem <strong>nagranie wideo 20–40 s</strong> według wskazówek dobranych do Twojego problemu. Nagranie zostaje w pamięci przeglądarki i <strong>nie jest wysyłane na serwer</strong> do momentu Twoich zgód.</li>
 				<li>Bez konta, sesja anonimowa.</li>
 				<li>W nagłych przypadkach (obrzęk z gorączką, trudność w oddychaniu, uraz, niepohamowane krwawienie) dzwoń <strong>112/999</strong> lub zgłoś się na SOR.</li>
+				<li><strong>Lektor czyta instrukcje na głos</strong> — możesz go wyłączyć przyciskiem <strong>🔊</strong> w prawym górnym rogu.</li>
 			</ul>
 			<button type="button" class="dp-eng-btn" data-go="1">Dalej: wywiad</button>
 		</div>
@@ -2415,12 +2419,19 @@ function dp_engine01_render() {
 				<button type="button" class="dp-eng-btn2" id="dp-eng-face-skip">Pomiń skan — przejdź do nagrania ust</button>
 			</div>
 			<div class="dp-eng-rec-stage dp-eng-face-mirror" id="dp-eng-face-stage" hidden>
-				<div class="dp-eng-video-wrap">
+				<div class="dp-eng-video-wrap dp-eng-face-frame">
 					<video id="dp-eng-face-live" playsinline autoplay muted></video>
+					<div class="dp-eng-face-oval" id="dp-eng-face-oval" aria-hidden="true"></div>
 				</div>
 				<div class="dp-eng-cue" id="dp-eng-face-cue" aria-live="polite"></div>
 				<button type="button" class="dp-eng-btn2" id="dp-eng-face-stop">Przerwij skan</button>
 			</div>
+			<ol class="dp-eng-face-steps" id="dp-eng-face-steps">
+				<li>Trzymaj telefon na wysokości twarzy, około 40 cm od niej.</li>
+				<li>Dopasuj twarz do <strong>zielonej elipsy</strong> na ekranie.</li>
+				<li>Patrz prosto w kamerę i nie ruszaj głową.</li>
+				<li>Jeśli usłyszysz „uśmiechnij się” — uśmiechnij się i pokaż zęby.</li>
+			</ol>
 			<p class="dp-eng-note" id="dp-eng-face-result"></p>
 			<div class="dp-eng-nav">
 				<button type="button" class="dp-eng-btn2" data-go="1">Wstecz: wywiad</button>
@@ -2562,6 +2573,13 @@ function dp_engine01_render() {
 		.dp-eng-video-wrap{background:#000;border-radius:8px;overflow:hidden;display:flex;justify-content:center}
 		.dp-eng-video-wrap video{width:100%;max-height:52vh;object-fit:cover}
 		.dp-eng-face-mirror video{transform:scaleX(-1)}
+		.dp-eng-bar-btns{display:flex;gap:8px;align-items:center}
+		.dp-eng-face-frame{position:relative}
+		.dp-eng-face-oval{position:absolute;left:20%;top:6%;width:60%;height:88%;border:4px dashed rgba(255,255,255,.75);border-radius:50%;pointer-events:none;box-sizing:border-box;transition:border-color .2s,box-shadow .2s}
+		.dp-eng-face-oval.ok{border-style:solid;border-color:#22c55e;box-shadow:0 0 0 5px rgba(34,197,94,.3)}
+		.dp-eng-face-oval.warn{border-color:#f59e0b}
+		.dp-eng-face-steps{margin:8px 0 12px;padding-left:22px;font-size:15px;line-height:1.5}
+		.dp-eng-face-steps li{margin:4px 0}
 		.dp-eng-recdot{display:flex;align-items:center;gap:6px;color:#fca5a5;font-size:12px;font-weight:700;margin:2px 0 4px;letter-spacing:.3px;text-transform:uppercase}
 		.dp-eng-recdot[hidden]{display:none!important}
 		.dp-eng-recdot span{width:10px;height:10px;border-radius:50%;background:#ef4444;animation:dp-eng-pulse 1.2s infinite}
@@ -2671,7 +2689,7 @@ function dp_engine01_render() {
 			var FG_BASE = root.getAttribute('data-faceguide') || '';
 			var steps = root.querySelectorAll('.dp-eng-step');
 			var isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
-			var state = { media: null, result: null, cabinets: [], sort: 'best', lat: null, lon: null, city: '', cityLabel: '', session: '', qrDone: false, qrUrl: '', scenarioId: 'ogolny', scenario: null, selfChecks: [], located: false, recStats: null, hasMore: false, total: 0, discTier: 0, faceObs: [] };
+			var state = { media: null, result: null, cabinets: [], sort: 'best', lat: null, lon: null, city: '', cityLabel: '', session: '', qrDone: false, qrUrl: '', scenarioId: 'ogolny', scenario: null, selfChecks: [], located: false, recStats: null, hasMore: false, total: 0, discTier: 0, faceObs: [], voiceOff: false, helloSpoken: false, ivSpoken: false };
 
 			function randCode(len) {
 				var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -2815,17 +2833,17 @@ function dp_engine01_render() {
 				var task = (o.task === 'smile') ? 'smile' : 'neutral';
 				var lm = (landmarks && landmarks.length > 400) ? landmarks : null;
 				if (!lm) {
-					return { ok: false, frontal: false, task: task, asym: null, side: '', level: '', msg: 'Nie widzę twarzy — trzymaj telefon na wysokości twarzy, około czterdziestu centymetrów.' };
+					return { ok: false, frontal: false, task: task, asym: null, side: '', level: '', msg: 'Nie widzę twarzy — trzymaj telefon na wysokości twarzy, około czterdziestu centymetrów.', frame: { cx: 0, cy: 0, w: 0, h: 0, fit: false, move: '' } };
 				}
 				var eL = lm[33], eR = lm[263], nT = lm[1], ch = lm[152];
 				if (!eL || !eR || !nT || !ch) {
-					return { ok: false, frontal: false, task: task, asym: null, side: '', level: '', msg: 'Nie widzę całej twarzy — odsuń trochę telefon.' };
+					return { ok: false, frontal: false, task: task, asym: null, side: '', level: '', msg: 'Nie widzę całej twarzy — odsuń trochę telefon.', frame: { cx: 0, cy: 0, w: 0, h: 0, fit: false, move: '' } };
 				}
 				var eyeMidX = (eL.x + eR.x) / 2;
 				var eyeMidY = (eL.y + eR.y) / 2;
 				var eyeW = Math.abs(eR.x - eL.x);
 				if (eyeW < 0.05) {
-					return { ok: false, frontal: false, task: task, asym: null, side: '', level: '', msg: 'Przybliż telefon do twarzy.' };
+					return { ok: false, frontal: false, task: task, asym: null, side: '', level: '', msg: 'Przybliż telefon do twarzy.', frame: { cx: 0, cy: 0, w: 0, h: 0, fit: false, move: 'closer' } };
 				}
 				var dNL = Math.abs(nT.x - eL.x), dNR = Math.abs(eR.x - nT.x);
 				var yaw = Math.abs(dNL - dNR) / Math.max(dNL + dNR, 0.0001);
@@ -2833,8 +2851,28 @@ function dp_engine01_render() {
 				var faceH = Math.abs(ch.y - eyeMidY);
 				var pitch = (faceH > 0.0001) ? (nT.y - eyeMidY) / faceH : 0.5;
 				if (yaw > 0.22 || roll > 12 || pitch < 0.28 || pitch > 0.78) {
-					return { ok: false, frontal: false, task: task, asym: null, side: '', level: '', msg: 'Patrz prosto w kamerę i trzymaj głowę nieruchomo.' };
+					return { ok: false, frontal: false, task: task, asym: null, side: '', level: '', msg: 'Patrz prosto w kamerę i trzymaj głowę nieruchomo.', frame: { cx: 0, cy: 0, w: 0, h: 0, fit: false, move: '' } };
 				}
+				/* v0.13.3: kadrowanie — czy twarz mieści się w elipsie (bbox 478 pkt) + kierunek korekty */
+				var bMinX = 1, bMaxX = 0, bMinY = 1, bMaxY = 0;
+				for (var bi = 0; bi < lm.length; bi++) {
+					var bx = lm[bi].x, by = lm[bi].y;
+					if (bx < bMinX) { bMinX = bx; }
+					if (bx > bMaxX) { bMaxX = bx; }
+					if (by < bMinY) { bMinY = by; }
+					if (by > bMaxY) { bMaxY = by; }
+				}
+				var fW = bMaxX - bMinX, fH = bMaxY - bMinY;
+				var fCx = (bMinX + bMaxX) / 2, fCy = (bMinY + bMaxY) / 2;
+				var move = '';
+				if (fW < 0.30) { move = 'closer'; }
+				else if (fW > 0.72) { move = 'farther'; }
+				else if (fCx < 0.42) { move = 'left'; }
+				else if (fCx > 0.58) { move = 'right'; }
+				else if (fCy < 0.40) { move = 'up'; }
+				else if (fCy > 0.60) { move = 'down'; }
+				var frameMsg = { closer: 'Przybliż telefon do twarzy.', farther: 'Odsuń trochę telefon od twarzy.', left: 'Przesuń telefon w lewo.', right: 'Przesuń telefon w prawo.', up: 'Podnieś telefon wyżej.', down: 'Opuść telefon niżej.' };
+				var frame = { cx: Math.round(fCx * 1000) / 1000, cy: Math.round(fCy * 1000) / 1000, w: Math.round(fW * 1000) / 1000, h: Math.round(fH * 1000) / 1000, fit: (move === ''), move: move };
 				var xMid = function (y) {
 					if (Math.abs(ch.y - eyeMidY) < 0.0001) { return eyeMidX; }
 					return eyeMidX + (ch.x - eyeMidX) * ((y - eyeMidY) / (ch.y - eyeMidY));
@@ -2855,7 +2893,7 @@ function dp_engine01_render() {
 					sumR += dR;
 				}
 				if (!ratios.length) {
-					return { ok: false, frontal: true, task: task, asym: null, side: '', level: '', msg: 'Nie udało się zmierzyć — spróbuj ponownie.' };
+					return { ok: false, frontal: true, task: task, asym: null, side: '', level: '', msg: 'Nie udało się zmierzyć — spróbuj ponownie.', frame: frame };
 				}
 				ratios.sort(function (x, y) { return y - x; });
 				var asym = (ratios.length > 1) ? (ratios[0] + ratios[1]) / 2 : ratios[0];
@@ -2869,7 +2907,8 @@ function dp_engine01_render() {
 				} else if (level === 'znaczna') {
 					msg = 'Znaczna asymetria okolicy ' + (side === 'R' ? 'prawej' : 'lewej') + ' — wstępna obserwacja, do weryfikacji przez lekarza.';
 				}
-				return { ok: true, frontal: true, task: task, asym: asym, side: side, level: level, msg: msg };
+				if (move !== '') { msg = frameMsg[move] || 'Dopasuj twarz do elipsy.'; }
+				return { ok: true, frontal: true, task: task, asym: asym, side: side, level: level, msg: msg, frame: frame };
 			}
 			function dpFaceAgg(samples, task) {
 				var list = [];
@@ -3159,8 +3198,8 @@ function dp_engine01_render() {
 			}
 			function speak(text, cb) {
 				showCue(text);
-				if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
-					if (cb) { setTimeout(cb, 900); }
+				if (state.voiceOff || !window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+					if (cb) { setTimeout(cb, state.voiceOff ? 600 : 900); }
 					return;
 				}
 				speechQ.push({ text: String(text), cb: cb || null });
@@ -3209,6 +3248,12 @@ function dp_engine01_render() {
 				speechQ = [];
 				speechBusy = false;
 				try { if (window.speechSynthesis) { speechSynthesis.cancel(); } } catch (e) {}
+			}
+			/* v0.13.3: głos bez zmiany tekstu cue (skan twarzy, wywiad, powitanie) — respektuje wyciszenie */
+			function sayVoice(text) {
+				if (state.voiceOff || !text || !window.speechSynthesis || !window.SpeechSynthesisUtterance) { return; }
+				speechQ.push({ text: String(text), cb: null });
+				pumpSpeech();
 			}
 			/* v0.8 (E3-G): asystent kadru — leniwe ładowanie Face Landmarkera (self-host, bez CDN, obraz nie opuszcza telefonu) */
 			var fg = { state: 'idle', landmarker: null, lastRun: 0, lastVideoTime: -1, lastEval: null, okSince: 0, lastCue: 0 };
@@ -3316,7 +3361,7 @@ function dp_engine01_render() {
 				rec.timers.push(setTimeout(function () { preRoll(t0); }, 420));
 			}
 			/* v0.13 (Etap A): skan twarzy — kamera przednia, bez nagrywania; do serwera trafiają tylko obserwacje (liczby) */
-			var face = { stream: null, running: false, tasks: [], idx: 0, samples: [], timers: [], lastRun: 0, lastVideoTime: -1, t0: 0, wait0: 0 };
+			var face = { stream: null, running: false, tasks: [], idx: 0, samples: [], timers: [], lastRun: 0, lastVideoTime: -1, t0: 0, wait0: 0, lastCue: 0 };
 			function faceTasks() {
 				var sc = state.scenario || SCENARIOS.ogolny;
 				return (sc.face && sc.face.tasks && sc.face.tasks.length) ? sc.face.tasks.slice() : ['neutral'];
@@ -3359,6 +3404,8 @@ function dp_engine01_render() {
 				if (st) { st.hidden = true; }
 				var ac = document.getElementById('dp-eng-face-actions');
 				if (ac) { ac.hidden = false; }
+				var oval = document.getElementById('dp-eng-face-oval');
+				if (oval) { oval.className = 'dp-eng-face-oval'; }
 				var box = document.getElementById('dp-eng-face-result');
 				if (box) {
 					if (!state.faceObs.length) {
@@ -3376,6 +3423,7 @@ function dp_engine01_render() {
 						}).join('; ') + '. To wstępna obserwacja — ocenia lekarz.';
 					}
 				}
+				sayVoice(state.faceObs.length ? 'Skan twarzy zakończony. Naciśnij: dalej, nagranie ust.' : 'Skan twarzy pominięty. Możesz przejść do nagrania ust.');
 			}
 			function faceTaskDone() {
 				var task = face.tasks[face.idx] || 'neutral';
@@ -3385,7 +3433,9 @@ function dp_engine01_render() {
 				face.idx++;
 				face.t0 = Date.now();
 				if (face.idx < face.tasks.length) {
-					faceCue(face.tasks[face.idx] === 'smile' ? 'Teraz uśmiechnij się i pokaż zęby.' : 'Patrz prosto w kamerę…');
+					var nxtMsg = (face.tasks[face.idx] === 'smile') ? 'Teraz uśmiechnij się i pokaż zęby.' : 'Patrz prosto w kamerę…';
+					faceCue(nxtMsg);
+					sayVoice(nxtMsg);
 					face.timers.push(setTimeout(faceTick, 700));
 					return;
 				}
@@ -3420,7 +3470,15 @@ function dp_engine01_render() {
 					} catch (e) { lms = null; }
 					var ev = dpFaceEval(lms, { task: task });
 					faceCue(ev.msg);
-					if (ev.ok && ev.frontal) {
+					var oval = document.getElementById('dp-eng-face-oval');
+					if (oval) {
+						oval.className = 'dp-eng-face-oval' + ((ev.ok && ev.frontal && ev.frame && ev.frame.fit) ? ' ok' : (ev.frontal ? ' warn' : ''));
+					}
+					if (ev.msg && (now - face.lastCue > 3500) && !speechBusy && !speechQ.length) {
+						face.lastCue = now;
+						sayVoice(ev.msg);
+					}
+					if (ev.ok && ev.frontal && ev.frame && ev.frame.fit) {
 						face.samples.push(ev);
 						if (face.samples.length >= 8) { faceTaskDone(); return; }
 					}
@@ -3465,7 +3523,9 @@ function dp_engine01_render() {
 					if (ac) { ac.hidden = true; }
 					face.running = true;
 					face.t0 = Date.now();
+					face.lastCue = 0;
 					faceCue('Patrz prosto w kamerę…');
+					sayVoice('Za chwilę zeskanuję Twoją twarz. Trzymaj telefon na wysokości twarzy, około czterdziestu centymetrów, i patrz prosto w kamerę. Dopasuj twarz do zielonej elipsy.');
 					faceTick();
 				}).catch(function (err) {
 					state.faceObs = [];
@@ -3549,6 +3609,14 @@ function dp_engine01_render() {
 				Array.prototype.forEach.call(steps, function (s) {
 					s.hidden = parseInt(s.getAttribute('data-step'), 10) !== n;
 				});
+				if (n === 0 && !state.helloSpoken) {
+					state.helloSpoken = true;
+					sayVoice('Dzień dobry. To krótka wstępna analiza stomatologiczna. To nie diagnoza — nagranie ocenia lekarz. Zadam kilka pytań, potem zrobimy skan twarzy i krótkie nagranie ust. Mój głos możesz wyłączyć przyciskiem głośnika w prawym górnym rogu.');
+				}
+				if (n === 1 && !state.ivSpoken) {
+					state.ivSpoken = true;
+					sayVoice('Krok pierwszy: wywiad. Wybierz główny objaw, na przykład ból zęba. Potem wskaż, od kiedy trwa, i wybierz swoje miasto. Na końcu naciśnij: dalej, nagranie.');
+				}
 				if (n !== 3) { stopCapture('nav'); }
 				if (n !== 2) { faceReset(); }
 				if (n === 1 && !state.located) { locate(); }
@@ -4367,6 +4435,7 @@ function dp_engine01_render() {
 					faceReset();
 					var fbox = document.getElementById('dp-eng-face-result');
 					if (fbox) { fbox.textContent = 'Skan twarzy pominięty — przechodzimy do nagrania ust.'; }
+					sayVoice('Skan twarzy pominięty. Przechodzimy do nagrania ust.');
 					show(3);
 				});
 			}
@@ -4379,6 +4448,23 @@ function dp_engine01_render() {
 					show(3);
 				});
 			}
+			/* v0.13.3: przełącznik głosu lektora (wyciszenie dotyczy całego badania) */
+			var voiceBtn = document.getElementById('dp-eng-voice');
+			function updateVoiceBtn() {
+				if (!voiceBtn) { return; }
+				voiceBtn.textContent = state.voiceOff ? '🔇' : '🔊';
+				voiceBtn.setAttribute('aria-pressed', state.voiceOff ? 'false' : 'true');
+				voiceBtn.setAttribute('aria-label', state.voiceOff ? 'Głos lektora wyłączony — włącz' : 'Głos lektora włączony — wyłącz');
+				voiceBtn.setAttribute('title', state.voiceOff ? 'Włącz głos lektora' : 'Wyłącz głos lektora');
+			}
+			if (voiceBtn) {
+				voiceBtn.addEventListener('click', function () {
+					state.voiceOff = !state.voiceOff;
+					if (state.voiceOff) { speechStop(); }
+					updateVoiceBtn();
+				});
+			}
+			updateVoiceBtn();
 			function interviewData() {
 				var fd = new FormData(document.getElementById('dp-eng-interview'));
 				fd.append('action', 'dp_engine01_triage');
